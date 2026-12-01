@@ -1,0 +1,435 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connection validation endpoint
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admin lookup collection (server/console managed)
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Core Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'kangdedecms@gmail.com'
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStage(stage) {
+      return stage in ['Persiapan', 'Semai', 'Pindah tanam', 'Pemeliharaan', 'Panen', 'Pengolahan/Pemasaran'];
+    }
+
+    function isValidPlant(data) {
+      return data.keys().hasAll([
+        'id', 'slug', 'name', 'latinName', 'plotName', 'stage',
+        'harvestCycleDays', 'isPublic', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'slug', 'name', 'latinName', 'variety', 'plotName', 'imageUrl',
+        'plantedDate', 'cycleNumber', 'stage', 'origin', 'cultivationProcess',
+        'utilization', 'harvestCycleDays', 'germinationDays', 'transplantDays',
+        'nutritionNeeds', 'isPublic', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 128 && data.slug.matches('^[a-z0-9\\-]+$') &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+      data.latinName is string && data.latinName.size() >= 1 && data.latinName.size() <= 120 &&
+      (!('variety' in data) || (data.variety is string && data.variety.size() <= 120)) &&
+      data.plotName is string && data.plotName.size() >= 1 && data.plotName.size() <= 80 &&
+      (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 200000)) &&
+      (!('plantedDate' in data) || (data.plantedDate is string && data.plantedDate.size() <= 20)) &&
+      (!('cycleNumber' in data) || (data.cycleNumber is int && data.cycleNumber >= 1 && data.cycleNumber <= 100)) &&
+      isValidStage(data.stage) &&
+      (!('origin' in data) || (data.origin is string && data.origin.size() <= 1500)) &&
+      (!('cultivationProcess' in data) || (data.cultivationProcess is list && data.cultivationProcess.size() <= 20)) &&
+      (!('utilization' in data) || (data.utilization is list && data.utilization.size() <= 20 && (data.utilization.size() == 0 || data.utilization[0] is string))) &&
+      data.harvestCycleDays is int && data.harvestCycleDays >= 1 && data.harvestCycleDays <= 365 &&
+      (!('germinationDays' in data) || (data.germinationDays is string && data.germinationDays.size() <= 60)) &&
+      (!('transplantDays' in data) || (data.transplantDays is string && data.transplantDays.size() <= 60)) &&
+      (!('nutritionNeeds' in data) || data.nutritionNeeds is map) &&
+      data.isPublic is bool &&
+      data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128;
+    }
+
+    function isValidJournal(data) {
+      return data.keys().hasAll([
+        'id', 'date', 'dayName', 'weekNumber', 'stage', 'plantId', 'weather',
+        'sample1Cm', 'sample2Cm', 'sample3Cm', 'leafCount', 'condition',
+        'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'date', 'dayName', 'weekNumber', 'stage', 'plantId', 'petugas',
+        'weather', 'activities', 'sample1Cm', 'sample2Cm', 'sample3Cm',
+        'leafCount', 'condition', 'issueAndAction', 'documented',
+        'supervisorInitials', 'recorderName', 'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+      data.dayName is string && data.dayName.size() >= 3 && data.dayName.size() <= 20 &&
+      data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 52 &&
+      isValidStage(data.stage) &&
+      data.plantId is string && data.plantId.size() >= 1 && data.plantId.size() <= 128 &&
+      (!('petugas' in data) || (data.petugas is list && data.petugas.size() <= 20 && (data.petugas.size() == 0 || data.petugas[0] is string))) &&
+      data.weather in ['Cerah', 'Berawan', 'Hujan'] &&
+      (!('activities' in data) || data.activities is map) &&
+      data.sample1Cm is number && data.sample1Cm >= 0 && data.sample1Cm <= 500 &&
+      data.sample2Cm is number && data.sample2Cm >= 0 && data.sample2Cm <= 500 &&
+      data.sample3Cm is number && data.sample3Cm >= 0 && data.sample3Cm <= 500 &&
+      data.leafCount is int && data.leafCount >= 0 && data.leafCount <= 500 &&
+      data.condition is string && data.condition.size() >= 1 && data.condition.size() <= 240 &&
+      (!('issueAndAction' in data) || (data.issueAndAction is string && data.issueAndAction.size() <= 600)) &&
+      (!('documented' in data) || data.documented is bool) &&
+      (!('supervisorInitials' in data) || (data.supervisorInitials is string && data.supervisorInitials.size() <= 16)) &&
+      (!('recorderName' in data) || (data.recorderName is string && data.recorderName.size() <= 120)) &&
+      data.isClubShared == true &&
+      data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128;
+    }
+
+    function isValidCareReminder(data) {
+      return data.keys().hasAll([
+        'id', 'type', 'plantId', 'plantName', 'plotName', 'dueTime',
+        'dueDate', 'completedToday', 'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'type', 'plantId', 'plantName', 'plotName', 'dueTime', 'dueDate',
+        'frequencyLabel', 'completedToday', 'lastCompletedAt', 'isClubShared',
+        'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.type in ['Siram Pagi', 'Siram Sore', 'Pemupukan', 'Cek Kesehatan Mingguan'] &&
+      data.plantId is string && data.plantId.size() <= 128 &&
+      data.plantName is string && data.plantName.size() <= 120 &&
+      data.plotName is string && data.plotName.size() <= 120 &&
+      data.dueTime is string && data.dueTime.size() <= 10 &&
+      data.dueDate is string && data.dueDate.size() <= 20 &&
+      (!('frequencyLabel' in data) || (data.frequencyLabel is string && data.frequencyLabel.size() <= 120)) &&
+      data.completedToday is bool &&
+      (!('lastCompletedAt' in data) || (data.lastCompletedAt is string && data.lastCompletedAt.size() <= 40)) &&
+      data.isClubShared == true &&
+      data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128;
+    }
+
+    function isValidHarvest(data) {
+      return data.keys().hasAll([
+        'id', 'date', 'monthKey', 'cycle', 'plantId', 'plantName',
+        'quantityPlants', 'weightGrams', 'quality', 'utilization', 'officer',
+        'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'date', 'monthKey', 'cycle', 'plantId', 'plantName',
+        'quantityPlants', 'weightGrams', 'quality', 'utilization', 'officer',
+        'notes', 'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.date is string && data.date.size() <= 20 &&
+      data.monthKey is string && data.monthKey.size() <= 10 &&
+      data.cycle is int && data.cycle >= 1 && data.cycle <= 100 &&
+      data.plantId is string && data.plantId.size() <= 128 &&
+      data.plantName is string && data.plantName.size() <= 120 &&
+      data.quantityPlants is int && data.quantityPlants >= 0 && data.quantityPlants <= 10000 &&
+      data.weightGrams is int && data.weightGrams >= 0 && data.weightGrams <= 1000000 &&
+      data.quality in ['Baik', 'Sedang', 'Kurang'] &&
+      data.utilization in ['Dijual', 'Dibagikan', 'Diolah'] &&
+      data.officer is string && data.officer.size() >= 1 && data.officer.size() <= 120 &&
+      (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+      data.isClubShared == true &&
+      data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128;
+    }
+
+    function isValidFinance(data) {
+      return data.keys().hasAll([
+        'id', 'date', 'description', 'quantity', 'unitPrice', 'income',
+        'expense', 'treasurerInitials', 'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'date', 'description', 'quantity', 'unitPrice', 'income',
+        'expense', 'treasurerInitials', 'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.date is string && data.date.size() <= 20 &&
+      data.description is string && data.description.size() >= 1 && data.description.size() <= 240 &&
+      data.quantity is int && data.quantity >= 0 && data.quantity <= 100000 &&
+      data.unitPrice is int && data.unitPrice >= 0 && data.unitPrice <= 100000000 &&
+      data.income is int && data.income >= 0 && data.income <= 1000000000 &&
+      data.expense is int && data.expense >= 0 && data.expense <= 1000000000 &&
+      data.treasurerInitials is string && data.treasurerInitials.size() <= 16 &&
+      data.isClubShared == true &&
+      data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128;
+    }
+
+    function isValidPhoto(data) {
+      return data.keys().hasAll([
+        'id', 'weekNumber', 'date', 'stage', 'contentType', 'officer',
+        'caption', 'imageUrl', 'verifiedByAdvisor', 'isClubShared',
+        'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'weekNumber', 'date', 'stage', 'contentType', 'officer',
+        'caption', 'imageUrl', 'instagramUrl', 'verifiedByAdvisor',
+        'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 52 &&
+      data.date is string && data.date.size() <= 20 &&
+      isValidStage(data.stage) &&
+      data.contentType in ['Foto', 'Video', 'Reels'] &&
+      data.officer is string && data.officer.size() >= 1 && data.officer.size() <= 120 &&
+      data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 500 &&
+      data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 200000 &&
+      (!('instagramUrl' in data) || (data.instagramUrl is string && data.instagramUrl.size() <= 300)) &&
+      data.verifiedByAdvisor is bool &&
+      data.isClubShared == true &&
+      data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128;
+    }
+
+    function isValidWeeklyReport(data) {
+      return data.keys().hasAll([
+        'id', 'weekNumber', 'dateRange', 'recorderName', 'pancaWaluyaReflection',
+        'summaryText', 'sentVia', 'sentAt', 'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'weekNumber', 'dateRange', 'recorderName', 'pancaWaluyaReflection',
+        'instagramLink', 'summaryText', 'sentVia', 'sentAt', 'isClubShared',
+        'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 52 &&
+      data.dateRange is string && data.dateRange.size() >= 1 && data.dateRange.size() <= 80 &&
+      data.recorderName is string && data.recorderName.size() >= 1 && data.recorderName.size() <= 120 &&
+      data.pancaWaluyaReflection is string && data.pancaWaluyaReflection.size() <= 800 &&
+      (!('instagramLink' in data) || (data.instagramLink is string && data.instagramLink.size() <= 300)) &&
+      data.summaryText is string && data.summaryText.size() <= 1200 &&
+      data.sentVia is string && data.sentVia.size() <= 100 &&
+      data.sentAt is string && data.sentAt.size() <= 40 &&
+      data.isClubShared == true &&
+      data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128;
+    }
+
+    function isValidClubConfig(data) {
+      return data.keys().hasAll(['id', 'isClubShared', 'authorUid', 'createdAt', 'updatedAt']) &&
+      data.keys().hasOnly(['id', 'cycleReflection', 'notificationSettings', 'isClubShared', 'authorUid', 'createdAt', 'updatedAt']) &&
+      isValidId(data.id) &&
+      (!('cycleReflection' in data) || data.cycleReflection is map) &&
+      (!('notificationSettings' in data) || data.notificationSettings is map) &&
+      data.isClubShared == true &&
+      data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128;
+    }
+
+    // Plants Encyclopedia (Publicly readable for QR scanning; verified users can create/update own or admin)
+    match /plants/{plantId} {
+      allow get: if isValidId(plantId) && (resource == null || resource.data.isPublic == true);
+      allow list: if resource.data.isPublic == true;
+      allow create: if isVerifiedUser() &&
+        isValidId(plantId) &&
+        isValidPlant(incoming()) &&
+        incoming().id == plantId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(plantId) &&
+        isValidPlant(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().authorUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'latinName', 'variety', 'plotName', 'imageUrl', 'stage',
+          'origin', 'cultivationProcess', 'utilization', 'harvestCycleDays',
+          'germinationDays', 'transplantDays', 'nutritionNeeds', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(plantId) && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    // Daily Journals
+    match /journals/{journalId} {
+      allow get: if isVerifiedUser() && isValidId(journalId) && (resource == null || resource.data.isClubShared == true);
+      allow list: if isVerifiedUser() && resource.data.isClubShared == true;
+      allow create: if isVerifiedUser() &&
+        isValidId(journalId) &&
+        isValidJournal(incoming()) &&
+        incoming().id == journalId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(journalId) &&
+        isValidJournal(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().authorUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'stage', 'weather', 'activities', 'sample1Cm', 'sample2Cm', 'sample3Cm',
+          'leafCount', 'condition', 'issueAndAction', 'documented', 'supervisorInitials',
+          'recorderName', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(journalId) && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    // Care Reminders (Watering & Fertilizing)
+    match /careReminders/{reminderId} {
+      allow get: if isVerifiedUser() && isValidId(reminderId) && (resource == null || resource.data.isClubShared == true);
+      allow list: if isVerifiedUser() && resource.data.isClubShared == true;
+      allow create: if isVerifiedUser() &&
+        isValidId(reminderId) &&
+        isValidCareReminder(incoming()) &&
+        incoming().id == reminderId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(reminderId) &&
+        isValidCareReminder(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['completedToday', 'lastCompletedAt', 'updatedAt']) ||
+          ((existing().authorUid == request.auth.uid || isAdmin()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['dueTime', 'dueDate', 'frequencyLabel', 'completedToday', 'lastCompletedAt', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(reminderId) && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    // Harvest Records
+    match /harvests/{harvestId} {
+      allow get: if isVerifiedUser() && isValidId(harvestId) && (resource == null || resource.data.isClubShared == true);
+      allow list: if isVerifiedUser() && resource.data.isClubShared == true;
+      allow create: if isVerifiedUser() &&
+        isValidId(harvestId) &&
+        isValidHarvest(incoming()) &&
+        incoming().id == harvestId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(harvestId) &&
+        isValidHarvest(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().authorUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['quality', 'utilization', 'notes', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(harvestId) && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    // Finance Ledger Records
+    match /finances/{financeId} {
+      allow get: if isVerifiedUser() && isValidId(financeId) && (resource == null || resource.data.isClubShared == true);
+      allow list: if isVerifiedUser() && resource.data.isClubShared == true;
+      allow create: if isVerifiedUser() &&
+        isValidId(financeId) &&
+        isValidFinance(incoming()) &&
+        incoming().id == financeId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(financeId) &&
+        isValidFinance(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().authorUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['description', 'treasurerInitials', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(financeId) && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    // Weekly Photos & Instagram Log
+    match /photos/{photoId} {
+      allow get: if isVerifiedUser() && isValidId(photoId) && (resource == null || resource.data.isClubShared == true);
+      allow list: if isVerifiedUser() && resource.data.isClubShared == true;
+      allow create: if isVerifiedUser() &&
+        isValidId(photoId) &&
+        isValidPhoto(incoming()) &&
+        incoming().id == photoId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(photoId) &&
+        isValidPhoto(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().authorUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'instagramUrl', 'verifiedByAdvisor', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(photoId) && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    // Weekly Coordination Reports
+    match /weeklyReports/{reportId} {
+      allow get: if isVerifiedUser() && isValidId(reportId) && (resource == null || resource.data.isClubShared == true);
+      allow list: if isVerifiedUser() && resource.data.isClubShared == true;
+      allow create: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidWeeklyReport(incoming()) &&
+        incoming().id == reportId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidWeeklyReport(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().authorUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pancaWaluyaReflection', 'instagramLink', 'recorderName', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(reportId) && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    // Club Config (Notification Settings & Cycle Reflection)
+    match /clubConfig/{configId} {
+      allow get: if isVerifiedUser() && isValidId(configId) && (resource == null || resource.data.isClubShared == true);
+      allow list: if isVerifiedUser() && resource.data.isClubShared == true;
+      allow create: if isVerifiedUser() &&
+        isValidId(configId) &&
+        isValidClubConfig(incoming()) &&
+        incoming().id == configId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(configId) &&
+        isValidClubConfig(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['cycleReflection', 'notificationSettings', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+  }
+}

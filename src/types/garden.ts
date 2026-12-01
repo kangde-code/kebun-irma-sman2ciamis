@@ -1,0 +1,233 @@
+export type GrowthStage =
+  | 'Persiapan'
+  | 'Semai'
+  | 'Pindah tanam'
+  | 'Pemeliharaan'
+  | 'Panen'
+  | 'Pengolahan/Pemasaran';
+
+export type WeatherType = 'Cerah' | 'Berawan' | 'Hujan';
+
+export type PicketDay =
+  | 'Senin'
+  | 'Selasa'
+  | 'Rabu'
+  | 'Kamis'
+  | 'Jumat'
+  | 'Sabtu'
+  | 'Minggu';
+
+export interface CultivationStep {
+  tahap: string;
+  hariKe: string;
+  detail: string;
+}
+
+export interface PlantNutrition {
+  phRange: string;
+  fertilizer: string;
+  wateringFrequency: string;
+  sunlight: string;
+  spacing: string;
+  specialNotes: string;
+}
+
+export interface PlantProfile {
+  id: string;
+  slug: string;
+  name: string;
+  latinName: string;
+  variety: string;
+  plotName: string;
+  imageUrl: string;
+  plantedDate: string;
+  cycleNumber: number;
+  stage: GrowthStage;
+  origin: string;
+  cultivationProcess: CultivationStep[];
+  utilization: string[];
+  harvestCycleDays: number;
+  germinationDays: string;
+  transplantDays: string;
+  nutritionNeeds: PlantNutrition;
+}
+
+export interface PicketScheduleItem {
+  day: PicketDay;
+  members: string[];
+  wateringMorning: string;
+  wateringEvening: string;
+  fertilizingDay: boolean;
+  fertilizingNote?: string;
+}
+
+export interface DailyJournalEntry {
+  id: string;
+  date: string;
+  dayName: string;
+  weekNumber: number;
+  stage: GrowthStage;
+  plantId: string;
+  petugas: string[];
+  weather: WeatherType;
+  activities: {
+    siramPagi: boolean;
+    siramSore: boolean;
+    gulma: boolean;
+    pupuk: boolean;
+    hama: boolean;
+  };
+  sample1Cm: number;
+  sample2Cm: number;
+  sample3Cm: number;
+  leafCount: number;
+  condition: string;
+  issueAndAction: string;
+  documented: boolean;
+  supervisorInitials: string;
+  recorderName?: string;
+  createdAt: string;
+}
+
+export interface CareTaskReminder {
+  id: string;
+  type: 'Siram Pagi' | 'Siram Sore' | 'Pemupukan' | 'Cek Kesehatan Mingguan';
+  plantId: string;
+  plantName: string;
+  plotName: string;
+  dueTime: string;
+  dueDate: string;
+  frequencyLabel: string;
+  completedToday: boolean;
+  lastCompletedAt?: string;
+}
+
+export interface HarvestRecord {
+  id: string;
+  date: string;
+  monthKey: string;
+  cycle: number;
+  plantId: string;
+  plantName: string;
+  quantityPlants: number;
+  weightGrams: number;
+  quality: 'Baik' | 'Sedang' | 'Kurang';
+  utilization: 'Dijual' | 'Dibagikan' | 'Diolah';
+  officer: string;
+  notes: string;
+}
+
+export interface FinanceRecord {
+  id: string;
+  date: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  income: number;
+  expense: number;
+  treasurerInitials: string;
+}
+
+export interface PhotoDocRecord {
+  id: string;
+  weekNumber: number;
+  date: string;
+  stage: GrowthStage;
+  contentType: 'Foto' | 'Video' | 'Reels';
+  officer: string;
+  caption: string;
+  imageUrl: string;
+  instagramUrl: string;
+  verifiedByAdvisor: boolean;
+}
+
+export interface WeeklyReportLog {
+  id: string;
+  weekNumber: number;
+  dateRange: string;
+  recorderName?: string;
+  pancaWaluyaReflection: string;
+  instagramLink: string;
+  summaryText: string;
+  sentVia: string;
+  sentAt: string;
+}
+
+export interface CycleReflection {
+  cageur: string;
+  bageur: string;
+  bener: string;
+  pinter: string;
+  singer: string;
+  nilaiIslam: string;
+  perbaikanBerikutnya: string;
+}
+
+export interface GardenPlotPin {
+  id: string;
+  name: string;
+  label: string;
+  category: 'bedengan' | 'fasilitas' | 'akses';
+  plantSlug?: string;
+  lat: number;
+  lng: number;
+  xPct: number;
+  yPct: number;
+  status: string;
+  description: string;
+}
+
+export interface NotificationSettings {
+  morningWateringTime: string;
+  eveningWateringTime: string;
+  fertilizerIntervalDays: number;
+  weeklyHealthPushDay: PicketDay;
+  pushEnabled: boolean;
+  lastHealthPushSentAt?: string;
+}
+
+export interface GardenMetadata {
+  clubName: string;
+  schoolName: string;
+  academicYear: string;
+  advisors: string[];
+  coordinator: string;
+  secretary: string;
+  treasurer: string;
+  instagramTeam: string;
+  locationName: string;
+  coordinates: { lat: number; lng: number };
+}
+
+export interface GardenState {
+  metadata: GardenMetadata;
+  plants: PlantProfile[];
+  picketSchedule: PicketScheduleItem[];
+  journals: DailyJournalEntry[];
+  careReminders: CareTaskReminder[];
+  harvests: HarvestRecord[];
+  finances: FinanceRecord[];
+  photos: PhotoDocRecord[];
+  weeklyReports: WeeklyReportLog[];
+  cycleReflection: CycleReflection;
+  plotPins: GardenPlotPin[];
+  notificationSettings: NotificationSettings;
+  updatedAt: string;
+}
+
+export interface SyncMutation {
+  id: string;
+  action:
+    | 'ADD_JOURNAL'
+    | 'TOGGLE_REMINDER'
+    | 'ADD_HARVEST'
+    | 'ADD_FINANCE'
+    | 'ADD_PHOTO'
+    | 'ADD_PLANT'
+    | 'LOG_WEEKLY_REPORT'
+    | 'UPDATE_REFLECTION'
+    | 'UPDATE_NOTIF_SETTINGS'
+    | 'REPLACE_STATE';
+  payload: unknown;
+  createdAt: string;
+}

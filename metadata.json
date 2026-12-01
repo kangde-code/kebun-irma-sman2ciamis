@@ -1,0 +1,6 @@
+{
+  "name": "Kebun Ekskul IRMA Nurul Ihsan",
+  "description": "Aplikasi pengelolaan kebun ekologi IRMA Nurul Ihsan SMA Negeri 2 Ciamis: pemantauan tanaman, jadwal piket & penyiraman, pencatatan panen, statistik bulanan, peta lokasi offline, laporan PDF/CSV, dan QR ensiklopedia tanaman.",
+  "requestFramePermissions": ["geolocation", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

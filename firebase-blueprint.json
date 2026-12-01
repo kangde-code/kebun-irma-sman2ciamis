@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "Plant": {
+      "title": "Plant",
+      "description": "Data sayuran kebun IRMA lengkap untuk ensiklopedia dan papan nama QR.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "latinName": { "type": "string", "maxLength": 120 },
+        "variety": { "type": "string", "maxLength": 120 },
+        "plotName": { "type": "string", "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 200000 },
+        "plantedDate": { "type": "string", "maxLength": 20 },
+        "cycleNumber": { "type": "integer" },
+        "stage": {
+          "type": "string",
+          "enum": ["Persiapan", "Semai", "Pindah tanam", "Pemeliharaan", "Panen", "Pengolahan/Pemasaran"]
+        },
+        "origin": { "type": "string", "maxLength": 1500 },
+        "cultivationProcess": { "type": "array" },
+        "utilization": { "type": "array" },
+        "harvestCycleDays": { "type": "integer" },
+        "germinationDays": { "type": "string", "maxLength": 60 },
+        "transplantDays": { "type": "string", "maxLength": 60 },
+        "nutritionNeeds": { "type": "object" },
+        "isPublic": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "latinName", "plotName", "stage", "harvestCycleDays", "isPublic", "authorUid", "createdAt", "updatedAt"]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Catatan harian piket kebun dan pengukuran 3 tanaman sampel.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "dayName": { "type": "string", "maxLength": 20 },
+        "weekNumber": { "type": "integer" },
+        "stage": {
+          "type": "string",
+          "enum": ["Persiapan", "Semai", "Pindah tanam", "Pemeliharaan", "Panen", "Pengolahan/Pemasaran"]
+        },
+        "plantId": { "type": "string", "maxLength": 128 },
+        "petugas": { "type": "array" },
+        "weather": { "type": "string", "enum": ["Cerah", "Berawan", "Hujan"] },
+        "activities": { "type": "object" },
+        "sample1Cm": { "type": "number" },
+        "sample2Cm": { "type": "number" },
+        "sample3Cm": { "type": "number" },
+        "leafCount": { "type": "integer" },
+        "condition": { "type": "string", "maxLength": 240 },
+        "issueAndAction": { "type": "string", "maxLength": 600 },
+        "documented": { "type": "boolean" },
+        "supervisorInitials": { "type": "string", "maxLength": 16 },
+        "recorderName": { "type": "string", "maxLength": 120 },
+        "isClubShared": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "dayName", "weekNumber", "stage", "plantId", "weather", "sample1Cm", "sample2Cm", "sample3Cm", "leafCount", "condition", "isClubShared", "authorUid", "createdAt", "updatedAt"]
+    },
+    "CareReminder": {
+      "title": "CareReminder",
+      "description": "Jadwal pengingat harian penyiraman, pemupukan, dan cek kesehatan mingguan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["Siram Pagi", "Siram Sore", "Pemupukan", "Cek Kesehatan Mingguan"] },
+        "plantId": { "type": "string", "maxLength": 128 },
+        "plantName": { "type": "string", "maxLength": 120 },
+        "plotName": { "type": "string", "maxLength": 120 },
+        "dueTime": { "type": "string", "maxLength": 10 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "frequencyLabel": { "type": "string", "maxLength": 120 },
+        "completedToday": { "type": "boolean" },
+        "lastCompletedAt": { "type": "string", "maxLength": 40 },
+        "isClubShared": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "plantId", "plantName", "plotName", "dueTime", "dueDate", "completedToday", "isClubShared", "authorUid", "createdAt", "updatedAt"]
+    },
+    "Harvest": {
+      "title": "Harvest",
+      "description": "Catatan hasil panen kebun IRMA.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "monthKey": { "type": "string", "maxLength": 10 },
+        "cycle": { "type": "integer" },
+        "plantId": { "type": "string", "maxLength": 128 },
+        "plantName": { "type": "string", "maxLength": 120 },
+        "quantityPlants": { "type": "integer" },
+        "weightGrams": { "type": "integer" },
+        "quality": { "type": "string", "enum": ["Baik", "Sedang", "Kurang"] },
+        "utilization": { "type": "string", "enum": ["Dijual", "Dibagikan", "Diolah"] },
+        "officer": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "isClubShared": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "monthKey", "cycle", "plantId", "plantName", "quantityPlants", "weightGrams", "quality", "utilization", "officer", "isClubShared", "authorUid", "createdAt", "updatedAt"]
+    },
+    "FinanceEntry": {
+      "title": "FinanceEntry",
+      "description": "Catatan produk dan penjualan kas Bendahara IRMA.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "description": { "type": "string", "maxLength": 240 },
+        "quantity": { "type": "integer" },
+        "unitPrice": { "type": "integer" },
+        "income": { "type": "integer" },
+        "expense": { "type": "integer" },
+        "treasurerInitials": { "type": "string", "maxLength": 16 },
+        "isClubShared": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "description", "quantity", "unitPrice", "income", "expense", "treasurerInitials", "isClubShared", "authorUid", "createdAt", "updatedAt"]
+    },
+    "PhotoDoc": {
+      "title": "PhotoDoc",
+      "description": "Dokumentasi foto dan log unggahan Instagram mingguan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weekNumber": { "type": "integer" },
+        "date": { "type": "string", "maxLength": 20 },
+        "stage": {
+          "type": "string",
+          "enum": ["Persiapan", "Semai", "Pindah tanam", "Pemeliharaan", "Panen", "Pengolahan/Pemasaran"]
+        },
+        "contentType": { "type": "string", "enum": ["Foto", "Video", "Reels"] },
+        "officer": { "type": "string", "maxLength": 120 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 200000 },
+        "instagramUrl": { "type": "string", "maxLength": 300 },
+        "verifiedByAdvisor": { "type": "boolean" },
+        "isClubShared": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "weekNumber", "date", "stage", "contentType", "officer", "caption", "imageUrl", "verifiedByAdvisor", "isClubShared", "authorUid", "createdAt", "updatedAt"]
+    },
+    "WeeklyReport": {
+      "title": "WeeklyReport",
+      "description": "Laporan mingguan kebun beserta nama pencatat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weekNumber": { "type": "integer" },
+        "dateRange": { "type": "string", "maxLength": 80 },
+        "recorderName": { "type": "string", "maxLength": 120 },
+        "pancaWaluyaReflection": { "type": "string", "maxLength": 800 },
+        "instagramLink": { "type": "string", "maxLength": 300 },
+        "summaryText": { "type": "string", "maxLength": 1200 },
+        "sentVia": { "type": "string", "maxLength": 100 },
+        "sentAt": { "type": "string", "maxLength": 40 },
+        "isClubShared": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "weekNumber", "dateRange", "recorderName", "pancaWaluyaReflection", "summaryText", "sentVia", "sentAt", "isClubShared", "authorUid", "createdAt", "updatedAt"]
+    },
+    "ClubConfig": {
+      "title": "ClubConfig",
+      "description": "Pengaturan notifikasi dan refleksi akhir siklus kebun IRMA.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cycleReflection": { "type": "object" },
+        "notificationSettings": { "type": "object" },
+        "isClubShared": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "isClubShared", "authorUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/plants/{plantId}": {
+      "schema": { "$ref": "#/entities/Plant" },
+      "description": "Koleksi ensiklopedia sayuran kebun IRMA (publik untuk scan QR)."
+    },
+    "/journals/{journalId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Koleksi catatan jurnal harian piket kebun."
+    },
+    "/careReminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/CareReminder" },
+      "description": "Koleksi pengingat penyiraman, pemupukan, dan cek kesehatan."
+    },
+    "/harvests/{harvestId}": {
+      "schema": { "$ref": "#/entities/Harvest" },
+      "description": "Koleksi pencatatan hasil panen."
+    },
+    "/finances/{financeId}": {
+      "schema": { "$ref": "#/entities/FinanceEntry" },
+      "description": "Koleksi catatan kas produk dan penjualan Bendahara."
+    },
+    "/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/PhotoDoc" },
+      "description": "Koleksi galeri foto mingguan dan log Instagram."
+    },
+    "/weeklyReports/{reportId}": {
+      "schema": { "$ref": "#/entities/WeeklyReport" },
+      "description": "Koleksi laporan mingguan grup koordinasi."
+    },
+    "/clubConfig/{configId}": {
+      "schema": { "$ref": "#/entities/ClubConfig" },
+      "description": "Dokumen konfigurasi pengingat dan refleksi akhir siklus."
+    }
+  }
+}
