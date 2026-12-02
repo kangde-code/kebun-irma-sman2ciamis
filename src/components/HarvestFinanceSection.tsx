@@ -1,5 +1,5 @@
 import React, {useMemo, useState} from 'react';
-import {FileDown, FileSpreadsheet, Plus, Sprout, Wallet} from 'lucide-react';
+import {FileDown, FileSpreadsheet, Plus, Sprout, Trash2, Wallet} from 'lucide-react';
 import {
   exportFinancesCsv,
   exportHarvestsCsv,
@@ -11,13 +11,17 @@ import type {FinanceRecord, GardenState, HarvestRecord} from '../types/garden';
 interface HarvestFinanceSectionProps {
   state: GardenState;
   onAddHarvest: (harvest: HarvestRecord, autoIncomeRupiah?: number) => Promise<void>;
+  onDeleteHarvest: (id: string) => Promise<void>;
   onAddFinance: (fin: FinanceRecord) => Promise<void>;
+  onDeleteFinance: (id: string) => Promise<void>;
 }
 
 export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
   state,
   onAddHarvest,
+  onDeleteHarvest,
   onAddFinance,
+  onDeleteFinance,
 }) => {
   const [selectedPdfMonth, setSelectedPdfMonth] = useState('2026-11');
 
@@ -40,6 +44,31 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
   const [fUnitPrice, setFUnitPrice] = useState('25000');
   const [fType, setFType] = useState<'income' | 'expense'>('expense');
   const [fInitials, setFInitials] = useState('BD');
+
+  const [confirmDeleteHarvestId, setConfirmDeleteHarvestId] = useState<string | null>(null);
+  const [deletingHarvestId, setDeletingHarvestId] = useState<string | null>(null);
+  const [confirmDeleteFinanceId, setConfirmDeleteFinanceId] = useState<string | null>(null);
+  const [deletingFinanceId, setDeletingFinanceId] = useState<string | null>(null);
+
+  const handleConfirmDeleteHarvest = async (id: string) => {
+    setDeletingHarvestId(id);
+    try {
+      await onDeleteHarvest(id);
+      setConfirmDeleteHarvestId(null);
+    } finally {
+      setDeletingHarvestId(null);
+    }
+  };
+
+  const handleConfirmDeleteFinance = async (id: string) => {
+    setDeletingFinanceId(id);
+    try {
+      await onDeleteFinance(id);
+      setConfirmDeleteFinanceId(null);
+    } finally {
+      setDeletingFinanceId(null);
+    }
+  };
 
   const monthlyStats = useMemo(() => {
     const map = new Map<string, {month: string; grams: number; plants: number; count: number}>();
@@ -219,25 +248,65 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
                   <th className="py-2 pr-3 font-semibold">Tanaman</th>
                   <th className="py-2 pr-3 font-semibold text-right">Jml / Berat</th>
                   <th className="py-2 pr-3 font-semibold">Kualitas · Guna</th>
-                  <th className="py-2 font-semibold">Petugas</th>
+                  <th className="py-2 pr-3 font-semibold">Petugas</th>
+                  <th className="py-2 font-semibold text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {state.harvests.map((h) => (
-                  <tr key={h.id}>
-                    <td className="py-2.5 pr-3 font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                      {h.date}
+                {state.harvests.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-xs text-slate-500">
+                      Belum ada data panen tercatat. Gunakan formulir di samping untuk mencatat panen baru.
                     </td>
-                    <td className="py-2.5 pr-3 font-medium text-slate-900">{h.plantName}</td>
-                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                      {h.quantityPlants} · {h.weightGrams.toLocaleString('id-ID')} g
-                    </td>
-                    <td className="py-2.5 pr-3 text-slate-600 whitespace-nowrap">
-                      {h.quality} · {h.utilization}
-                    </td>
-                    <td className="py-2.5 text-slate-600">{h.officer}</td>
                   </tr>
-                ))}
+                ) : (
+                  state.harvests.map((h) => (
+                    <tr key={h.id}>
+                      <td className="py-2.5 pr-3 font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                        {h.date}
+                      </td>
+                      <td className="py-2.5 pr-3 font-medium text-slate-900">{h.plantName}</td>
+                      <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {h.quantityPlants} · {h.weightGrams.toLocaleString('id-ID')} g
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-600 whitespace-nowrap">
+                        {h.quality} · {h.utilization}
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-600">{h.officer}</td>
+                      <td className="py-2.5 text-right">
+                        {confirmDeleteHarvestId === h.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={deletingHarvestId === h.id}
+                              onClick={() => void handleConfirmDeleteHarvest(h.id)}
+                              className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {deletingHarvestId === h.id ? '...' : 'Yakin'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteHarvestId(null)}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteHarvestId(h.id)}
+                            aria-label={`Hapus data panen ${h.plantName} tanggal ${h.date}`}
+                            className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            Hapus
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -490,33 +559,73 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
                 <th className="py-2.5 pr-3 font-semibold text-right">Pemasukan</th>
                 <th className="py-2.5 pr-3 font-semibold text-right">Pengeluaran</th>
                 <th className="py-2.5 pr-3 font-semibold text-right">Saldo (Rp)</th>
-                <th className="py-2.5 font-semibold text-right">Paraf</th>
+                <th className="py-2.5 pr-3 font-semibold text-right">Paraf</th>
+                <th className="py-2.5 font-semibold text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {ledgerWithBalance.map((f) => (
-                <tr key={f.id}>
-                  <td className="py-2.5 pr-3 font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
-                    {f.date}
-                  </td>
-                  <td className="py-2.5 pr-3 text-slate-900">{f.description}</td>
-                  <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-slate-600">
-                    {f.quantity}
-                  </td>
-                  <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-emerald-800">
-                    {f.income > 0 ? `+${f.income.toLocaleString('id-ID')}` : '-'}
-                  </td>
-                  <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-amber-700">
-                    {f.expense > 0 ? `-${f.expense.toLocaleString('id-ID')}` : '-'}
-                  </td>
-                  <td className="py-2.5 pr-3 text-right font-mono tabular-nums font-semibold text-slate-900">
-                    {f.balance.toLocaleString('id-ID')}
-                  </td>
-                  <td className="py-2.5 text-right font-mono text-xs text-slate-500">
-                    {f.treasurerInitials}
+              {ledgerWithBalance.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-6 text-center text-xs text-slate-500">
+                    Belum ada transaksi kas tercatat. Gunakan formulir di atas untuk mencatat pemasukan atau pengeluaran kas.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                ledgerWithBalance.map((f) => (
+                  <tr key={f.id}>
+                    <td className="py-2.5 pr-3 font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
+                      {f.date}
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-900">{f.description}</td>
+                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-slate-600">
+                      {f.quantity}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-emerald-800">
+                      {f.income > 0 ? `+${f.income.toLocaleString('id-ID')}` : '-'}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-amber-700">
+                      {f.expense > 0 ? `-${f.expense.toLocaleString('id-ID')}` : '-'}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                      {f.balance.toLocaleString('id-ID')}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono text-xs text-slate-500">
+                      {f.treasurerInitials}
+                    </td>
+                    <td className="py-2.5 text-right">
+                      {confirmDeleteFinanceId === f.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingFinanceId === f.id}
+                            onClick={() => void handleConfirmDeleteFinance(f.id)}
+                            className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {deletingFinanceId === f.id ? '...' : 'Yakin'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteFinanceId(null)}
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteFinanceId(f.id)}
+                          aria-label={`Hapus transaksi kas ${f.description}`}
+                          className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          Hapus
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

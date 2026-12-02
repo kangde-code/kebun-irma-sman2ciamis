@@ -114,6 +114,9 @@ export const QuickLogDrawer: React.FC<QuickLogDrawerProps> = ({
           </div>
 
           <form id="quick-journal-form" onSubmit={handleSubmit} className="mt-5 space-y-4">
+            <div className="text-xs font-semibold text-emerald-900 border-b border-slate-100 pb-1.5">
+              1. Data Jurnal Harian Piket
+            </div>
             <label className="block text-xs font-medium text-slate-700">
               Nama Pencatat (Anggota IRMA / Pembina)
               <select
@@ -254,6 +257,10 @@ export const QuickLogDrawer: React.FC<QuickLogDrawerProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div className="pt-2 text-xs font-semibold text-emerald-900 border-b border-slate-100 pb-1.5">
+              2. Pengukuran Rekap Pertumbuhan Sampel
             </div>
 
             <div className="grid grid-cols-4 gap-2.5">

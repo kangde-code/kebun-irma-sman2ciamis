@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {onAuthStateChanged, type User} from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -20,8 +21,6 @@ import {
   db,
   handleFirestoreError,
   OperationType,
-  signInWithGoogle,
-  signOutUser,
 } from '../lib/firebase';
 import {
   clearSyncQueue,
@@ -420,14 +419,71 @@ export function useGardenStore() {
     await seedPromiseRef.current;
   }, []);
 
+  const syncViaServerApi = useCallback(async (interactive: boolean): Promise<boolean> => {
+    try {
+      const queue = await readSyncQueue();
+      if (queue.length > 0) {
+        const res = await fetch('/api/sync', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({mutations: queue}),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          return false;
+        }
+        const data = (await res.json()) as {syncedCount?: number; state?: GardenState};
+        if (data?.state && Array.isArray(data.state.plants)) {
+          stateRef.current = data.state;
+          setState(data.state);
+          await writeOfflineState(data.state);
+        }
+        await clearSyncQueue();
+        setPendingCount(0);
+        setLastSyncMessage(`${data.syncedCount ?? queue.length} data tersinkron otomatis ke server`);
+        setTimeout(() => setLastSyncMessage(null), 4000);
+        return true;
+      }
+
+      const res = await fetch('/api/state');
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        return false;
+      }
+      const serverState = (await res.json()) as GardenState;
+      if (serverState && Array.isArray(serverState.plants)) {
+        if (!stateRef.current.updatedAt || serverState.updatedAt > stateRef.current.updatedAt) {
+          stateRef.current = serverState;
+          setState(serverState);
+          await writeOfflineState(serverState);
+        }
+      }
+      if (interactive) {
+        setLastSyncMessage('Data tersinkron otomatis');
+        setTimeout(() => setLastSyncMessage(null), 3000);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const syncNow = useCallback(
     async (interactive = false) => {
       if (!navigator.onLine || syncingRef.current) return;
       const currentUser = userRef.current;
       if (!currentUser || !currentUser.emailVerified) {
-        if (interactive) {
-          setLastSyncMessage('Masuk Google terlebih dahulu untuk sinkron ke Firestore');
-          setTimeout(() => setLastSyncMessage(null), 4000);
+        syncingRef.current = true;
+        setIsSyncing(true);
+        try {
+          const syncedApi = await syncViaServerApi(interactive);
+          if (!syncedApi && interactive) {
+            setLastSyncMessage('Data tersimpan otomatis di perangkat (IndexedDB)');
+            setTimeout(() => setLastSyncMessage(null), 3000);
+          }
+        } finally {
+          syncingRef.current = false;
+          setIsSyncing(false);
         }
         return;
       }
@@ -457,6 +513,20 @@ export function useGardenStore() {
                   await setDoc(doc(db, 'journals', docData.id), docData);
                 } catch (err) {
                   handleFirestoreError(err, OperationType.CREATE, `journals/${docData.id}`);
+                }
+                break;
+              }
+              case 'DELETE_JOURNAL': {
+                const {id} = item.payload as {id: string};
+                const safeId = sanitizeId(id, 'j');
+                const docRef = doc(db, 'journals', safeId);
+                try {
+                  const existing = await getDoc(docRef);
+                  if (existing.exists()) {
+                    await deleteDoc(docRef);
+                  }
+                } catch (err) {
+                  handleFirestoreError(err, OperationType.DELETE, `journals/${safeId}`);
                 }
                 break;
               }
@@ -501,6 +571,20 @@ export function useGardenStore() {
                 }
                 break;
               }
+              case 'DELETE_HARVEST': {
+                const {id} = item.payload as {id: string};
+                const safeId = sanitizeId(id, 'h');
+                const docRef = doc(db, 'harvests', safeId);
+                try {
+                  const existing = await getDoc(docRef);
+                  if (existing.exists()) {
+                    await deleteDoc(docRef);
+                  }
+                } catch (err) {
+                  handleFirestoreError(err, OperationType.DELETE, `harvests/${safeId}`);
+                }
+                break;
+              }
               case 'ADD_FINANCE': {
                 const fin = item.payload as FinanceRecord;
                 const docData = buildFinanceDoc(fin, currentUser.uid);
@@ -508,6 +592,20 @@ export function useGardenStore() {
                   await setDoc(doc(db, 'finances', docData.id), docData);
                 } catch (err) {
                   handleFirestoreError(err, OperationType.CREATE, `finances/${docData.id}`);
+                }
+                break;
+              }
+              case 'DELETE_FINANCE': {
+                const {id} = item.payload as {id: string};
+                const safeId = sanitizeId(id, 'f');
+                const docRef = doc(db, 'finances', safeId);
+                try {
+                  const existing = await getDoc(docRef);
+                  if (existing.exists()) {
+                    await deleteDoc(docRef);
+                  }
+                } catch (err) {
+                  handleFirestoreError(err, OperationType.DELETE, `finances/${safeId}`);
                 }
                 break;
               }
@@ -521,6 +619,20 @@ export function useGardenStore() {
                 }
                 break;
               }
+              case 'DELETE_PHOTO': {
+                const {id} = item.payload as {id: string};
+                const safeId = sanitizeId(id, 'p');
+                const docRef = doc(db, 'photos', safeId);
+                try {
+                  const existing = await getDoc(docRef);
+                  if (existing.exists()) {
+                    await deleteDoc(docRef);
+                  }
+                } catch (err) {
+                  handleFirestoreError(err, OperationType.DELETE, `photos/${safeId}`);
+                }
+                break;
+              }
               case 'LOG_WEEKLY_REPORT': {
                 const report = item.payload as WeeklyReportLog;
                 const docData = buildWeeklyReportDoc(report, currentUser.uid);
@@ -528,6 +640,20 @@ export function useGardenStore() {
                   await setDoc(doc(db, 'weeklyReports', docData.id), docData);
                 } catch (err) {
                   handleFirestoreError(err, OperationType.CREATE, `weeklyReports/${docData.id}`);
+                }
+                break;
+              }
+              case 'DELETE_WEEKLY_REPORT': {
+                const {id} = item.payload as {id: string};
+                const safeId = sanitizeId(id, 'wr');
+                const docRef = doc(db, 'weeklyReports', safeId);
+                try {
+                  const existing = await getDoc(docRef);
+                  if (existing.exists()) {
+                    await deleteDoc(docRef);
+                  }
+                } catch (err) {
+                  handleFirestoreError(err, OperationType.DELETE, `weeklyReports/${safeId}`);
                 }
                 break;
               }
@@ -575,7 +701,7 @@ export function useGardenStore() {
         setIsSyncing(false);
       }
     },
-    [ensureFirestoreSeeded],
+    [ensureFirestoreSeeded, syncViaServerApi],
   );
 
   // Hydrate offline IndexedDB immediately on startup
@@ -648,6 +774,13 @@ export function useGardenStore() {
     return () => unsub();
   }, [hydrated, isOnline, updateLocalState]);
 
+  // Automatic JSON API sync when online without active Firebase Auth session
+  useEffect(() => {
+    if (!hydrated || authLoading || !isOnline) return;
+    if (user && user.emailVerified) return;
+    void syncNow(false);
+  }, [hydrated, authLoading, user, isOnline, syncNow]);
+
   // Authenticated Firestore realtime sync + seed + queue flush
   useEffect(() => {
     if (!hydrated || authLoading || !user || !user.emailVerified || !isOnline) return;
@@ -663,7 +796,7 @@ export function useGardenStore() {
         onSnapshot(
           query(collection(db, 'journals'), where('isClubShared', '==', true)),
           (snap) => {
-            if (snap.empty) return;
+            if (snap.empty && seededUidRef.current !== user.uid) return;
             const journals: DailyJournalEntry[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -732,7 +865,7 @@ export function useGardenStore() {
         onSnapshot(
           query(collection(db, 'harvests'), where('isClubShared', '==', true)),
           (snap) => {
-            if (snap.empty) return;
+            if (snap.empty && seededUidRef.current !== user.uid) return;
             const harvests: HarvestRecord[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -762,7 +895,7 @@ export function useGardenStore() {
         onSnapshot(
           query(collection(db, 'finances'), where('isClubShared', '==', true)),
           (snap) => {
-            if (snap.empty) return;
+            if (snap.empty && seededUidRef.current !== user.uid) return;
             const finances: FinanceRecord[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -788,7 +921,7 @@ export function useGardenStore() {
         onSnapshot(
           query(collection(db, 'photos'), where('isClubShared', '==', true)),
           (snap) => {
-            if (snap.empty) return;
+            if (snap.empty && seededUidRef.current !== user.uid) return;
             const photos: PhotoDocRecord[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -816,7 +949,7 @@ export function useGardenStore() {
         onSnapshot(
           query(collection(db, 'weeklyReports'), where('isClubShared', '==', true)),
           (snap) => {
-            if (snap.empty) return;
+            if (snap.empty && seededUidRef.current !== user.uid) return;
             const weeklyReports: WeeklyReportLog[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -882,7 +1015,7 @@ export function useGardenStore() {
       const q = await readSyncQueue();
       setPendingCount(q.length);
 
-      if (navigator.onLine && userRef.current?.emailVerified) {
+      if (navigator.onLine) {
         await syncNow(false);
       }
     },
@@ -894,6 +1027,16 @@ export function useGardenStore() {
       await commitMutation('ADD_JOURNAL', entry, (prev) => ({
         ...prev,
         journals: [...prev.journals, entry].sort((a, b) => a.date.localeCompare(b.date)),
+      }));
+    },
+    [commitMutation],
+  );
+
+  const deleteJournal = useCallback(
+    async (id: string) => {
+      await commitMutation('DELETE_JOURNAL', {id}, (prev) => ({
+        ...prev,
+        journals: prev.journals.filter((j) => j.id !== id),
       }));
     },
     [commitMutation],
@@ -941,6 +1084,16 @@ export function useGardenStore() {
     [commitMutation],
   );
 
+  const deleteHarvest = useCallback(
+    async (id: string) => {
+      await commitMutation('DELETE_HARVEST', {id}, (prev) => ({
+        ...prev,
+        harvests: prev.harvests.filter((h) => h.id !== id),
+      }));
+    },
+    [commitMutation],
+  );
+
   const addFinance = useCallback(
     async (fin: FinanceRecord) => {
       await commitMutation('ADD_FINANCE', fin, (prev) => ({
@@ -951,11 +1104,31 @@ export function useGardenStore() {
     [commitMutation],
   );
 
+  const deleteFinance = useCallback(
+    async (id: string) => {
+      await commitMutation('DELETE_FINANCE', {id}, (prev) => ({
+        ...prev,
+        finances: prev.finances.filter((f) => f.id !== id),
+      }));
+    },
+    [commitMutation],
+  );
+
   const addPhoto = useCallback(
     async (photo: PhotoDocRecord) => {
       await commitMutation('ADD_PHOTO', photo, (prev) => ({
         ...prev,
         photos: [photo, ...prev.photos],
+      }));
+    },
+    [commitMutation],
+  );
+
+  const deletePhoto = useCallback(
+    async (id: string) => {
+      await commitMutation('DELETE_PHOTO', {id}, (prev) => ({
+        ...prev,
+        photos: prev.photos.filter((p) => p.id !== id),
       }));
     },
     [commitMutation],
@@ -981,6 +1154,16 @@ export function useGardenStore() {
     [commitMutation],
   );
 
+  const deleteWeeklyReport = useCallback(
+    async (id: string) => {
+      await commitMutation('DELETE_WEEKLY_REPORT', {id}, (prev) => ({
+        ...prev,
+        weeklyReports: prev.weeklyReports.filter((r) => r.id !== id),
+      }));
+    },
+    [commitMutation],
+  );
+
   const updateCycleReflection = useCallback(
     async (reflection: CycleReflection) => {
       await commitMutation('UPDATE_REFLECTION', reflection, (prev) => ({
@@ -1001,33 +1184,27 @@ export function useGardenStore() {
     [commitMutation],
   );
 
-  const handleSignIn = useCallback(async () => {
-    await signInWithGoogle();
-  }, []);
-
-  const handleSignOut = useCallback(async () => {
-    await signOutUser();
-  }, []);
-
   return {
     state,
     hydrated,
-    user,
-    authLoading,
-    signInWithGoogle: handleSignIn,
-    signOutUser: handleSignOut,
+    isCloudConnected: Boolean(user?.emailVerified),
     isOnline,
     pendingCount,
     isSyncing,
     lastSyncMessage,
     syncNow: () => syncNow(true),
     addJournal,
+    deleteJournal,
     toggleReminder,
     addHarvest,
+    deleteHarvest,
     addFinance,
+    deleteFinance,
     addPhoto,
+    deletePhoto,
     addPlant,
     logWeeklyReport,
+    deleteWeeklyReport,
     updateCycleReflection,
     updateNotificationSettings,
   };

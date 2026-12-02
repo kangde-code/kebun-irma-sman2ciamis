@@ -39,22 +39,24 @@ const NAV_ITEMS: {
 export default function App() {
   const {
     state,
-    user,
-    authLoading,
-    signInWithGoogle,
-    signOutUser,
+    isCloudConnected,
     isOnline,
     pendingCount,
     isSyncing,
     lastSyncMessage,
     syncNow,
     addJournal,
+    deleteJournal,
     toggleReminder,
     addHarvest,
+    deleteHarvest,
     addFinance,
+    deleteFinance,
     addPhoto,
+    deletePhoto,
     addPlant,
     logWeeklyReport,
+    deleteWeeklyReport,
     updateCycleReflection,
     updateNotificationSettings,
   } = useGardenStore();
@@ -65,7 +67,10 @@ export default function App() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const slug = params.get('tanaman');
+    const hashSlug = window.location.hash.startsWith('#tanaman=')
+      ? decodeURIComponent(window.location.hash.slice('#tanaman='.length))
+      : null;
+    const slug = params.get('tanaman') || hashSlug;
     if (slug) {
       const matched = state.plants.find((p) => p.slug === slug);
       if (matched) {
@@ -77,8 +82,16 @@ export default function App() {
   const handleClosePassport = () => {
     setPassportPlant(null);
     const url = new URL(window.location.href);
+    let changed = false;
     if (url.searchParams.has('tanaman')) {
       url.searchParams.delete('tanaman');
+      changed = true;
+    }
+    if (url.hash.startsWith('#tanaman=')) {
+      url.hash = '';
+      changed = true;
+    }
+    if (changed) {
       window.history.replaceState({}, '', url.toString());
     }
   };
@@ -127,17 +140,14 @@ export default function App() {
         </div>
       </header>
 
-      {/* Workspace Offline/Sync & PWA Install Toolbar */}
+      {/* Workspace Automatic Sync & PWA Install Toolbar */}
       <SyncStatusBar
         isOnline={isOnline}
         pendingCount={pendingCount}
         isSyncing={isSyncing}
         lastSyncMessage={lastSyncMessage}
         onSyncNow={syncNow}
-        user={user}
-        authLoading={authLoading}
-        onSignIn={signInWithGoogle}
-        onSignOut={signOutUser}
+        isCloudConnected={isCloudConnected}
       />
 
       {/* Main Content Container */}
@@ -161,6 +171,7 @@ export default function App() {
             onToggleReminder={toggleReminder}
             onUpdateNotifSettings={updateNotificationSettings}
             onOpenQuickLog={() => setQuickLogOpen(true)}
+            onDeleteJournal={deleteJournal}
           />
         )}
 
@@ -168,18 +179,25 @@ export default function App() {
           <HarvestFinanceSection
             state={state}
             onAddHarvest={addHarvest}
+            onDeleteHarvest={deleteHarvest}
             onAddFinance={addFinance}
+            onDeleteFinance={deleteFinance}
           />
         )}
 
         {activeTab === 'gallery' && (
-          <GallerySection state={state} onAddPhoto={addPhoto} />
+          <GallerySection
+            state={state}
+            onAddPhoto={addPhoto}
+            onDeletePhoto={deletePhoto}
+          />
         )}
 
         {activeTab === 'report' && (
           <ReportSection
             state={state}
             onLogWeeklyReport={logWeeklyReport}
+            onDeleteWeeklyReport={deleteWeeklyReport}
             onUpdateReflection={updateCycleReflection}
           />
         )}

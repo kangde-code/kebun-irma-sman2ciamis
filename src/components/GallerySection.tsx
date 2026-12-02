@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Camera, ExternalLink, Upload} from 'lucide-react';
+import {Camera, ExternalLink, Trash2, Upload} from 'lucide-react';
 import {compressImageFile} from '../lib/offlineDb';
 import {getIrmaRosterGroups} from '../lib/roster';
 import type {GardenState, GrowthStage, PhotoDocRecord} from '../types/garden';
@@ -7,6 +7,7 @@ import type {GardenState, GrowthStage, PhotoDocRecord} from '../types/garden';
 interface GallerySectionProps {
   state: GardenState;
   onAddPhoto: (photo: PhotoDocRecord) => Promise<void>;
+  onDeletePhoto: (id: string) => Promise<void>;
 }
 
 const STAGES: GrowthStage[] = [
@@ -18,7 +19,11 @@ const STAGES: GrowthStage[] = [
   'Pengolahan/Pemasaran',
 ];
 
-export const GallerySection: React.FC<GallerySectionProps> = ({state, onAddPhoto}) => {
+export const GallerySection: React.FC<GallerySectionProps> = ({
+  state,
+  onAddPhoto,
+  onDeletePhoto,
+}) => {
   const rosterGroups = getIrmaRosterGroups(state);
   const [pWeek, setPWeek] = useState(5);
   const [pDate, setPDate] = useState(new Date().toISOString().slice(0, 10));
@@ -31,6 +36,18 @@ export const GallerySection: React.FC<GallerySectionProps> = ({state, onAddPhoto
   const [pIgUrl, setPIgUrl] = useState('https://instagram.com/irma.sman2ciamis');
   const [pImageData, setPImageData] = useState<string>('');
   const [uploading, setUploading] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleConfirmDeletePhoto = async (id: string) => {
+    setDeletingId(id);
+    try {
+      await onDeletePhoto(id);
+      setConfirmDeleteId(null);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -79,39 +96,82 @@ export const GallerySection: React.FC<GallerySectionProps> = ({state, onAddPhoto
             </p>
           </div>
 
-          <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {state.photos.map((photo) => (
-              <article
-                key={photo.id}
-                className="rounded-xl border border-slate-200 overflow-hidden bg-white flex flex-col"
-              >
-                <div className="aspect-[4/3] bg-emerald-50 overflow-hidden">
-                  <img
-                    src={photo.imageUrl}
-                    alt={photo.caption}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="p-4 flex-1 flex flex-col justify-between gap-2">
-                  <div>
-                    <div className="text-xs text-slate-500 font-mono tabular-nums">
-                      Minggu ke-{photo.weekNumber} · {photo.date} · {photo.contentType} · {photo.stage}
+          {state.photos.length === 0 ? (
+            <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
+              <Camera className="w-8 h-8 text-slate-400 mx-auto" aria-hidden="true" />
+              <p className="mt-2 text-sm font-medium text-slate-700">
+                Belum ada foto dokumentasi di galeri
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Unggah foto dokumentasi baru menggunakan formulir di samping.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {state.photos.map((photo) => (
+                <article
+                  key={photo.id}
+                  className="rounded-xl border border-slate-200 overflow-hidden bg-white flex flex-col"
+                >
+                  <div className="aspect-[4/3] bg-emerald-50 overflow-hidden">
+                    <img
+                      src={photo.imageUrl}
+                      alt={photo.caption}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="p-4 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="text-xs text-slate-500 font-mono tabular-nums">
+                        Minggu ke-{photo.weekNumber} · {photo.date} · {photo.contentType} · {photo.stage}
+                      </div>
+                      <p className="mt-1.5 text-sm text-slate-800 leading-relaxed">{photo.caption}</p>
                     </div>
-                    <p className="mt-1.5 text-sm text-slate-800 leading-relaxed">{photo.caption}</p>
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                      <div className="min-w-0">
+                        <span className="block truncate">{photo.officer}</span>
+                        {photo.verifiedByAdvisor ? (
+                          <span className="text-emerald-700 font-medium">Diperiksa Pembina</span>
+                        ) : (
+                          <span className="text-amber-700">Menunggu Paraf</span>
+                        )}
+                      </div>
+                      {confirmDeleteId === photo.id ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={deletingId === photo.id}
+                            onClick={() => void handleConfirmDeletePhoto(photo.id)}
+                            className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {deletingId === photo.id ? 'Menghapus...' : 'Yakin Hapus'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(photo.id)}
+                          aria-label={`Hapus foto ${photo.caption}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50/70 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Hapus
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                    <span>{photo.officer}</span>
-                    {photo.verifiedByAdvisor ? (
-                      <span className="text-emerald-700 font-medium">Diperiksa Pembina</span>
-                    ) : (
-                      <span className="text-amber-700">Menunggu Paraf</span>
-                    )}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
+                </article>
+              ))}
+            </div>
+          )}
         </div>
 
         <form
@@ -273,45 +333,84 @@ export const GallerySection: React.FC<GallerySectionProps> = ({state, onAddPhoto
                 <th className="py-2.5 pr-3 font-semibold">Tahap · Konten</th>
                 <th className="py-2.5 pr-3 font-semibold">Petugas Konten</th>
                 <th className="py-2.5 pr-3 font-semibold">Pemeriksaan</th>
-                <th className="py-2.5 font-semibold">Tautan</th>
+                <th className="py-2.5 pr-3 font-semibold">Tautan</th>
+                <th className="py-2.5 font-semibold text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {state.photos.map((p) => (
-                <tr key={p.id}>
-                  <td className="py-2.5 pr-3 font-mono font-semibold text-slate-900">
-                    M-{p.weekNumber}
-                  </td>
-                  <td className="py-2.5 pr-3 font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                    {p.date}
-                  </td>
-                  <td className="py-2.5 pr-3 text-slate-700">
-                    {p.stage} · {p.contentType}
-                  </td>
-                  <td className="py-2.5 pr-3 text-slate-700">{p.officer}</td>
-                  <td className="py-2.5 pr-3 text-xs">
-                    {p.verifiedByAdvisor ? (
-                      <span className="text-emerald-700 font-medium">Diperiksa Pembina</span>
-                    ) : (
-                      <span className="text-amber-700">Belum Diperiksa</span>
-                    )}
-                  </td>
-                  <td className="py-2.5">
-                    {p.instagramUrl ? (
-                      <a
-                        href={p.instagramUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800 hover:underline"
-                      >
-                        Buka <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                      </a>
-                    ) : (
-                      '-'
-                    )}
+              {state.photos.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-6 text-center text-xs text-slate-500">
+                    Belum ada log unggahan dokumentasi.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                state.photos.map((p) => (
+                  <tr key={p.id}>
+                    <td className="py-2.5 pr-3 font-mono font-semibold text-slate-900">
+                      M-{p.weekNumber}
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                      {p.date}
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-700">
+                      {p.stage} · {p.contentType}
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-700">{p.officer}</td>
+                    <td className="py-2.5 pr-3 text-xs">
+                      {p.verifiedByAdvisor ? (
+                        <span className="text-emerald-700 font-medium">Diperiksa Pembina</span>
+                      ) : (
+                        <span className="text-amber-700">Belum Diperiksa</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      {p.instagramUrl ? (
+                        <a
+                          href={p.instagramUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800 hover:underline"
+                        >
+                          Buka <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
+                    <td className="py-2.5 text-right">
+                      {confirmDeleteId === p.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingId === p.id}
+                            onClick={() => void handleConfirmDeletePhoto(p.id)}
+                            className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {deletingId === p.id ? '...' : 'Yakin'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(p.id)}
+                          className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          Hapus
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

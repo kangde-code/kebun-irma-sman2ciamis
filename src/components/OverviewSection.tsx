@@ -51,29 +51,32 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
     <div className="space-y-8">
       {/* Hero Split */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 relative rounded-2xl overflow-hidden border border-slate-200 bg-emerald-950 min-h-[320px]">
-          <img
-            src="/src/assets/images/hero_garden_irma_1796099022338.jpg"
-            alt="Kebun Ekologi IRMA Nurul Ihsan SMA Negeri 2 Ciamis"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover lg:absolute lg:inset-0"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/40 to-transparent" />
-          <div className="relative lg:absolute lg:inset-x-0 lg:bottom-0 p-6 sm:p-8 text-white flex flex-col justify-end h-full">
-            <div className="text-xs text-emerald-200 font-medium">
-              Aksi Ekologi {state.metadata.clubName} · {state.metadata.schoolName} · {state.metadata.academicYear}
+        <div className="lg:col-span-7 rounded-2xl overflow-hidden border border-slate-200 bg-white flex flex-col justify-between">
+          <div className="aspect-[16/9] bg-emerald-950 overflow-hidden">
+            <img
+              src="/assets/aistudio/Kebun_IRMA__Menanam_Selada__Menuai_Manfaat_8495c91c.png"
+              alt="Pengurus dan Pembina Kebun IRMA SMA Negeri 2 Ciamis di depan bedengan Selada — Menanam Selada, Menuai Manfaat"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center"
+            />
+          </div>
+          <div className="p-6 sm:p-7 flex flex-col justify-between flex-1">
+            <div>
+              <div className="text-xs text-emerald-800 font-medium">
+                Aksi Ekologi {state.metadata.clubName} · {state.metadata.schoolName} · {state.metadata.academicYear}
+              </div>
+              <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
+                Menanam Selada, Menuai Manfaat
+              </h1>
+              <p className="mt-2 text-sm text-slate-600 max-w-xl leading-relaxed">
+                Pantau pertumbuhan tanaman sampel, jadwalkan penyiraman dan pemupukan, catat hasil panen otomatis, serta pindai QR ensiklopedia sayuran kebun.
+              </p>
             </div>
-            <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-balance">
-              Pemantauan Budidaya & Jurnal Kebun Terpadu
-            </h1>
-            <p className="mt-2 text-sm text-slate-200 max-w-xl leading-relaxed">
-              Pantau pertumbuhan tanaman sampel, jadwalkan penyiraman dan pemupukan, catat hasil panen otomatis, dan sinkronkan data kebun dari area tanpa sinyal.
-            </p>
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={onOpenQuickLog}
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 transition-colors min-h-[42px]"
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
               >
                 Catat Jurnal Sore
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -81,7 +84,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab('map')}
-                className="inline-flex items-center gap-2 rounded-lg bg-white/15 backdrop-blur-sm border border-white/25 px-4 py-2.5 text-sm font-medium text-white hover:bg-white/25 transition-colors min-h-[42px]"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
               >
                 Peta Lokasi Kebun
               </button>

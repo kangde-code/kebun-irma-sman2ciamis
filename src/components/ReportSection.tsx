@@ -1,5 +1,15 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Check, Copy, FileDown, FileSpreadsheet, FileText, Send, Share2} from 'lucide-react';
+import {
+  Check,
+  Copy,
+  FileDown,
+  FileSpreadsheet,
+  FileText,
+  ListChecks,
+  Send,
+  Share2,
+  Trash2,
+} from 'lucide-react';
 import {
   exportFinancesCsv,
   exportHarvestsCsv,
@@ -7,18 +17,25 @@ import {
   exportMonthlyProgressPdf,
   exportOfficialJournalPdf,
 } from '../lib/exports';
+import {
+  buildDynamicReflectionFromState,
+  REFLECTION_FIELD_OPTIONS,
+  REFLECTION_PACKETS,
+} from '../lib/reflectionPresets';
 import {getIrmaRosterGroups} from '../lib/roster';
 import type {CycleReflection, GardenState, WeeklyReportLog} from '../types/garden';
 
 interface ReportSectionProps {
   state: GardenState;
   onLogWeeklyReport: (report: WeeklyReportLog) => Promise<void>;
+  onDeleteWeeklyReport: (id: string) => Promise<void>;
   onUpdateReflection: (reflection: CycleReflection) => Promise<void>;
 }
 
 export const ReportSection: React.FC<ReportSectionProps> = ({
   state,
   onLogWeeklyReport,
+  onDeleteWeeklyReport,
   onUpdateReflection,
 }) => {
   const rosterGroups = useMemo(() => getIrmaRosterGroups(state), [state]);
@@ -39,10 +56,22 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
 
   const [cycleForm, setCycleForm] = useState<CycleReflection>(state.cycleReflection);
   const [savedReflection, setSavedReflection] = useState(false);
+  const [confirmDeleteReportId, setConfirmDeleteReportId] = useState<string | null>(null);
+  const [deletingReportId, setDeletingReportId] = useState<string | null>(null);
 
   useEffect(() => {
     setCycleForm(state.cycleReflection);
   }, [state.cycleReflection]);
+
+  const handleConfirmDeleteReport = async (id: string) => {
+    setDeletingReportId(id);
+    try {
+      await onDeleteWeeklyReport(id);
+      setConfirmDeleteReportId(null);
+    } finally {
+      setDeletingReportId(null);
+    }
+  };
 
   const effectiveRecorder = rRecorder === '__OTHER__' ? customRecorder.trim() || 'Anggota IRMA' : rRecorder;
 
@@ -132,6 +161,22 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
     await onUpdateReflection(cycleForm);
     setSavedReflection(true);
     setTimeout(() => setSavedReflection(false), 3000);
+  };
+
+  const applyReflectionPreset = async (next: CycleReflection) => {
+    setCycleForm(next);
+    await onUpdateReflection(next);
+    setSavedReflection(true);
+    setTimeout(() => setSavedReflection(false), 3000);
+  };
+
+  const handleFieldPresetSelect = async (key: keyof CycleReflection, value: string) => {
+    if (!value) return;
+    const next = {...cycleForm, [key]: value};
+    setCycleForm(next);
+    await onUpdateReflection(next);
+    setSavedReflection(true);
+    setTimeout(() => setSavedReflection(false), 2500);
   };
 
   return (
@@ -355,15 +400,22 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
               </pre>
             </div>
 
-            {state.weeklyReports.length > 0 && (
-              <div>
-                <div className="text-xs font-semibold text-slate-800 mb-2">
-                  Riwayat Laporan Mingguan Tercatat
+            <div>
+              <div className="text-xs font-semibold text-slate-800 mb-2">
+                Riwayat Laporan Mingguan Tercatat
+              </div>
+              {state.weeklyReports.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-center text-xs text-slate-500">
+                  Belum ada riwayat laporan mingguan tercatat. Simpan laporan baru melalui formulir di samping.
                 </div>
+              ) : (
                 <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl px-4">
                   {state.weeklyReports.map((rep) => (
-                    <div key={rep.id} className="py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
-                      <div>
+                    <div
+                      key={rep.id}
+                      className="py-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
                         <span className="font-semibold text-slate-900">
                           Minggu ke-{rep.weekNumber} ({rep.dateRange})
                         </span>
@@ -373,70 +425,155 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
                         </span>
                         <span className="text-slate-500"> · {rep.sentVia}</span>
                       </div>
-                      <span className="font-mono text-slate-500 whitespace-nowrap">
-                        {rep.sentAt.slice(0, 10)}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-slate-500 whitespace-nowrap tabular-nums">
+                          {rep.sentAt.slice(0, 10)}
+                        </span>
+                        {confirmDeleteReportId === rep.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={deletingReportId === rep.id}
+                              onClick={() => void handleConfirmDeleteReport(rep.id)}
+                              className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {deletingReportId === rep.id ? '...' : 'Yakin Hapus'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteReportId(null)}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteReportId(rep.id)}
+                            aria-label={`Hapus laporan minggu ke-${rep.weekNumber}`}
+                            className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50/70 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 transition-colors whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            Hapus
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </section>
 
       {/* Refleksi Akhir Siklus */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="border-b border-slate-100 pb-4 flex items-center justify-between">
+        <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">
               Refleksi Akhir Siklus (Nilai Panca Waluya & Nilai Islam)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Catatan evaluasi karakter Cageur, Bageur, Bener, Pinter, Singer yang otomatis tercetak di halaman akhir PDF Jurnal Resmi
+              Pilih isian otomatis per butir atau terapkan satu paket lengkap tanpa perlu mengetik manual, lalu otomatis tercetak di halaman akhir PDF Jurnal Resmi
             </p>
           </div>
           {savedReflection && (
-            <span className="text-xs font-medium text-emerald-700">Refleksi tersimpan</span>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 whitespace-nowrap shrink-0">
+              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+              Refleksi tersimpan ke PDF & Cloud
+            </span>
           )}
         </div>
 
-        <form onSubmit={handleSaveReflection} className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[
-            {key: 'cageur', label: 'Cageur: Bagaimana kegiatan kebun membuat kami lebih sehat?'},
-            {key: 'bageur', label: 'Bageur: Kepada siapa hasil panen kami bagikan?'},
-            {key: 'bener', label: 'Bener: Apakah data pertumbuhan & keuangan dicatat jujur dan lengkap?'},
-            {key: 'pinter', label: 'Pinter: Ilmu baru apa yang dipelajari tentang budidaya & olah data?'},
-            {key: 'singer', label: 'Singer: Keterampilan apa yang meningkat (merawat, mengolah, memasarkan)?'},
-            {key: 'nilaiIslam', label: 'Nilai Islam: Makna tugas manusia sebagai khalifah di bumi?'},
-          ].map((item) => (
-            <label key={item.key} className="block text-xs font-medium text-slate-700">
-              {item.label}
-              <textarea
-                rows={2}
-                value={cycleForm[item.key as keyof CycleReflection]}
-                onChange={(e) =>
-                  setCycleForm({...cycleForm, [item.key]: e.target.value})
-                }
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-800"
-              />
-            </label>
-          ))}
-          <label className="md:col-span-2 block text-xs font-medium text-slate-700">
-            Perbaikan untuk siklus berikutnya
-            <textarea
-              rows={2}
-              value={cycleForm.perbaikanBerikutnya}
-              onChange={(e) =>
-                setCycleForm({...cycleForm, perbaikanBerikutnya: e.target.value})
-              }
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-800"
-            />
-          </label>
-          <div className="md:col-span-2 flex justify-end">
+        {/* 1-Click Automatic Reflection Presets */}
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+            <ListChecks className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+            Isian Otomatis Cepat (1 Klik Langsung Terisi & Tersimpan)
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void applyReflectionPreset(buildDynamicReflectionFromState(state))}
+              className="rounded-lg bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 transition-colors whitespace-nowrap"
+            >
+              Isi Otomatis dari Data Kebun Saat Ini
+            </button>
+            {REFLECTION_PACKETS.map((packet) => (
+              <button
+                key={packet.id}
+                type="button"
+                title={packet.description}
+                onClick={() => void applyReflectionPreset(packet.values)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-emerald-700 hover:text-emerald-900 transition-colors whitespace-nowrap"
+              >
+                {packet.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveReflection} className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+          {REFLECTION_FIELD_OPTIONS.map((item) => {
+            const currentValue = cycleForm[item.key];
+            const matchedPreset = item.options.find((opt) => opt.value === currentValue);
+            const isFullWidth = item.key === 'perbaikanBerikutnya';
+
+            return (
+              <div
+                key={item.key}
+                className={isFullWidth ? 'md:col-span-2 space-y-1.5' : 'space-y-1.5'}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                  <label
+                    htmlFor={`refl-${item.key}`}
+                    className="text-xs font-medium text-slate-700"
+                  >
+                    {item.label}
+                  </label>
+                </div>
+
+                <select
+                  aria-label={`Pilihan otomatis ${item.label}`}
+                  value={matchedPreset ? matchedPreset.value : '__CUSTOM__'}
+                  onChange={(e) => {
+                    if (e.target.value !== '__CUSTOM__') {
+                      void handleFieldPresetSelect(item.key, e.target.value);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-emerald-200 bg-emerald-50/40 px-3 py-2 text-xs font-medium text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                >
+                  <option value="__CUSTOM__">
+                    Pilih isian otomatis (atau ubah teks manual di bawah)...
+                  </option>
+                  {item.options.map((opt) => (
+                    <option key={opt.label} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+
+                <textarea
+                  id={`refl-${item.key}`}
+                  rows={2}
+                  value={currentValue}
+                  onChange={(e) =>
+                    setCycleForm({...cycleForm, [item.key]: e.target.value})
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-800"
+                />
+              </div>
+            );
+          })}
+          <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <span className="text-xs text-slate-500">
+              Jika mengedit teks secara manual, tekan tombol simpan agar perubahan ikut tercetak di PDF.
+            </span>
             <button
               type="submit"
-              className="rounded-lg bg-slate-900 px-5 py-2 text-xs font-medium text-white hover:bg-slate-800"
+              className="rounded-lg bg-slate-900 px-5 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
             >
               Simpan Refleksi Siklus
             </button>

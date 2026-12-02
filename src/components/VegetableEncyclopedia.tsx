@@ -1,6 +1,14 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import QRCode from 'qrcode';
-import {Copy, Download, ExternalLink, Plus, QrCode, Sprout} from 'lucide-react';
+import {Copy, Download, ExternalLink, Globe, Plus, QrCode, Sprout} from 'lucide-react';
+import {
+  AI_STUDIO_SHARED_URL,
+  buildPlantQrUrl,
+  getQrBaseUrl,
+  isPrivatePreviewOrigin,
+  saveQrBaseUrl,
+  VERCEL_PUBLIC_URL,
+} from '../lib/qrUrl';
 import type {GardenState, PlantProfile} from '../types/garden';
 
 interface VegetableEncyclopediaProps {
@@ -18,6 +26,9 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [showAddPlant, setShowAddPlant] = useState(false);
+  const [qrBaseUrl, setQrBaseUrl] = useState<string>(() => getQrBaseUrl());
+  const [showDomainEditor, setShowDomainEditor] = useState(false);
+  const [domainDraft, setDomainDraft] = useState<string>(() => getQrBaseUrl());
 
   const [newName, setNewName] = useState('');
   const [newLatin, setNewLatin] = useState('');
@@ -35,8 +46,15 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
 
   const qrTargetUrl = useMemo(() => {
     if (!selectedPlant) return '';
-    return `${window.location.origin}/?tanaman=${encodeURIComponent(selectedPlant.slug)}`;
-  }, [selectedPlant]);
+    return buildPlantQrUrl(selectedPlant.slug, qrBaseUrl);
+  }, [selectedPlant, qrBaseUrl]);
+
+  const handleSaveQrDomain = (nextUrl: string) => {
+    const saved = saveQrBaseUrl(nextUrl);
+    setQrBaseUrl(saved);
+    setDomainDraft(saved);
+    setShowDomainEditor(false);
+  };
 
   useEffect(() => {
     if (!qrTargetUrl) return;
@@ -367,6 +385,73 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
             <p className="mt-3 text-xs text-slate-600 leading-relaxed">
               Tempelkan QR ini pada patok {selectedPlant.plotName}. Pengunjung atau siswa yang memindai akan langsung membuka paspor tanaman ini.
             </p>
+
+            <div className="mt-2.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-left">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                  <Globe className="w-3 h-3 text-emerald-700" aria-hidden="true" />
+                  Alamat Tujuan QR
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDomainDraft(qrBaseUrl);
+                    setShowDomainEditor(!showDomainEditor);
+                  }}
+                  className="text-emerald-800 font-medium hover:underline"
+                >
+                  {showDomainEditor ? 'Tutup' : 'Ubah Domain'}
+                </button>
+              </div>
+              <div
+                className="mt-1 font-mono text-[11px] text-slate-700 truncate"
+                title={qrTargetUrl}
+              >
+                {qrTargetUrl}
+              </div>
+              {isPrivatePreviewOrigin() && qrBaseUrl === VERCEL_PUBLIC_URL && (
+                <div className="mt-1 text-[10px] text-emerald-800 leading-snug">
+                  Otomatis diarahkan ke domain publik agar HP siswa tidak terkena error 403 saat memindai.
+                </div>
+              )}
+
+              {showDomainEditor && (
+                <div className="mt-2.5 pt-2.5 border-t border-slate-100 space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveQrDomain(VERCEL_PUBLIC_URL)}
+                      className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-medium text-emerald-900 hover:bg-emerald-100"
+                    >
+                      Domain Vercel Publik
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveQrDomain(AI_STUDIO_SHARED_URL)}
+                      className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      Link Shared AI Studio
+                    </button>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="url"
+                      value={domainDraft}
+                      onChange={(e) => setDomainDraft(e.target.value)}
+                      placeholder="https://kebun-irma-sman2ciamis.vercel.app"
+                      className="min-w-0 flex-1 rounded border border-slate-300 px-2 py-1 text-[11px] font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSaveQrDomain(domainDraft)}
+                      className="rounded bg-emerald-800 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-900 shrink-0"
+                    >
+                      Simpan
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className="mt-4 w-full space-y-2">
               <button

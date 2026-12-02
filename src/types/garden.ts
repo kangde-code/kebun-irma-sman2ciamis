@@ -219,12 +219,17 @@ export interface SyncMutation {
   id: string;
   action:
     | 'ADD_JOURNAL'
+    | 'DELETE_JOURNAL'
     | 'TOGGLE_REMINDER'
     | 'ADD_HARVEST'
+    | 'DELETE_HARVEST'
     | 'ADD_FINANCE'
+    | 'DELETE_FINANCE'
     | 'ADD_PHOTO'
+    | 'DELETE_PHOTO'
     | 'ADD_PLANT'
     | 'LOG_WEEKLY_REPORT'
+    | 'DELETE_WEEKLY_REPORT'
     | 'UPDATE_REFLECTION'
     | 'UPDATE_NOTIF_SETTINGS'
     | 'REPLACE_STATE';

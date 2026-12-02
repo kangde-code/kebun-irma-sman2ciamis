@@ -70,6 +70,13 @@ function applyMutation(state: GardenState, mutation: SyncMutation): GardenState 
       }
       break;
     }
+    case 'DELETE_JOURNAL': {
+      const payload = mutation.payload as {id?: string};
+      if (payload?.id) {
+        next.journals = next.journals.filter((j) => j.id !== payload.id);
+      }
+      break;
+    }
     case 'TOGGLE_REMINDER': {
       const payload = mutation.payload as {id: string; completedToday: boolean; lastCompletedAt?: string};
       if (payload && payload.id) {
@@ -92,6 +99,13 @@ function applyMutation(state: GardenState, mutation: SyncMutation): GardenState 
       }
       break;
     }
+    case 'DELETE_HARVEST': {
+      const payload = mutation.payload as {id?: string};
+      if (payload?.id) {
+        next.harvests = next.harvests.filter((h) => h.id !== payload.id);
+      }
+      break;
+    }
     case 'ADD_FINANCE': {
       const fin = mutation.payload as FinanceRecord;
       if (fin && fin.id) {
@@ -99,10 +113,24 @@ function applyMutation(state: GardenState, mutation: SyncMutation): GardenState 
       }
       break;
     }
+    case 'DELETE_FINANCE': {
+      const payload = mutation.payload as {id?: string};
+      if (payload?.id) {
+        next.finances = next.finances.filter((f) => f.id !== payload.id);
+      }
+      break;
+    }
     case 'ADD_PHOTO': {
       const photo = mutation.payload as PhotoDocRecord;
       if (photo && photo.id) {
         next.photos = upsertById(next.photos, photo, true);
+      }
+      break;
+    }
+    case 'DELETE_PHOTO': {
+      const payload = mutation.payload as {id?: string};
+      if (payload?.id) {
+        next.photos = next.photos.filter((p) => p.id !== payload.id);
       }
       break;
     }
@@ -117,6 +145,13 @@ function applyMutation(state: GardenState, mutation: SyncMutation): GardenState 
       const report = mutation.payload as WeeklyReportLog;
       if (report && report.id) {
         next.weeklyReports = upsertById(next.weeklyReports, report, true);
+      }
+      break;
+    }
+    case 'DELETE_WEEKLY_REPORT': {
+      const payload = mutation.payload as {id?: string};
+      if (payload?.id) {
+        next.weeklyReports = next.weeklyReports.filter((r) => r.id !== payload.id);
       }
       break;
     }

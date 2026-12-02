@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {ArrowLeft, Droplets, Sun, Sprout, Clock, FlaskConical, QrCode} from 'lucide-react';
 import QRCode from 'qrcode';
+import {buildPlantQrUrl} from '../lib/qrUrl';
 import type {DailyJournalEntry, PlantProfile} from '../types/garden';
 
 interface PlantPassportModalProps {
@@ -18,7 +19,7 @@ export const PlantPassportModal: React.FC<PlantPassportModalProps> = ({
 
   useEffect(() => {
     if (!plant) return;
-    const scanUrl = `${window.location.origin}/?tanaman=${encodeURIComponent(plant.slug)}`;
+    const scanUrl = buildPlantQrUrl(plant.slug);
     QRCode.toDataURL(scanUrl, {
       width: 240,
       margin: 2,
