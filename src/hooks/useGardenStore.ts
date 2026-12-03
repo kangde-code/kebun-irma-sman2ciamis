@@ -455,9 +455,13 @@ export function useGardenStore() {
       const serverState = (await res.json()) as GardenState;
       if (serverState && Array.isArray(serverState.plants)) {
         if (!stateRef.current.updatedAt || serverState.updatedAt > stateRef.current.updatedAt) {
-          stateRef.current = serverState;
-          setState(serverState);
-          await writeOfflineState(serverState);
+          const mergedServer: GardenState = {
+            ...serverState,
+            picketSchedule: INITIAL_GARDEN_STATE.picketSchedule,
+          };
+          stateRef.current = mergedServer;
+          setState(mergedServer);
+          await writeOfflineState(mergedServer);
         }
       }
       if (interactive) {
@@ -772,8 +776,13 @@ export function useGardenStore() {
       const queue = await readSyncQueue();
       if (!active) return;
       if (cached) {
-        stateRef.current = cached;
-        setState(cached);
+        const mergedCached: GardenState = {
+          ...cached,
+          picketSchedule: INITIAL_GARDEN_STATE.picketSchedule,
+        };
+        stateRef.current = mergedCached;
+        setState(mergedCached);
+        await writeOfflineState(mergedCached);
       } else {
         await writeOfflineState(INITIAL_GARDEN_STATE);
       }

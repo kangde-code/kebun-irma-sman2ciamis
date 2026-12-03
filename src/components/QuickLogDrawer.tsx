@@ -45,6 +45,18 @@ export const QuickLogDrawer: React.FC<QuickLogDrawerProps> = ({
   const defaultRecorder =
     rosterGroups[1]?.options[0] ?? rosterGroups[0]?.options[0] ?? 'Rifqii Nadhir F. N. (XII F6)';
 
+  const getScheduledNamesForDate = (isoDate: string): string => {
+    const parsed = new Date(`${isoDate}T12:00:00`);
+    const dayName = Number.isNaN(parsed.getTime())
+      ? getIndonesianDayName()
+      : getIndonesianDayName(parsed);
+    const matched = state.picketSchedule.find((p) => p.day === dayName);
+    if (!matched || matched.members.length === 0) return 'Tim Piket IRMA';
+    return matched.members
+      .map((m) => m.replace(/\s*\([^)]*\)\s*$/, '').trim())
+      .join(', ');
+  };
+
   const todayStr = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(todayStr);
   const [plantId, setPlantId] = useState(state.plants[0]?.id ?? 'plant-selada');
@@ -53,7 +65,7 @@ export const QuickLogDrawer: React.FC<QuickLogDrawerProps> = ({
   const [weather, setWeather] = useState<WeatherType>('Cerah');
   const [recorderName, setRecorderName] = useState(defaultRecorder);
   const [customRecorder, setCustomRecorder] = useState('');
-  const [petugasText, setPetugasText] = useState('Rifqii, Nabila, Zahra, Achmad');
+  const [petugasText, setPetugasText] = useState(() => getScheduledNamesForDate(todayStr));
   const [siramPagi, setSiramPagi] = useState(true);
   const [siramSore, setSiramSore] = useState(true);
   const [gulma, setGulma] = useState(false);
@@ -304,7 +316,13 @@ export const QuickLogDrawer: React.FC<QuickLogDrawerProps> = ({
                   type="date"
                   required
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    setDate(nextDate);
+                    if (nextDate) {
+                      setPetugasText(getScheduledNamesForDate(nextDate));
+                    }
+                  }}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none min-h-[42px]"
                 />
               </label>

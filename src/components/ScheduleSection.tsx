@@ -1,12 +1,23 @@
-import React, {useState} from 'react';
+import React, {useMemo, useState} from 'react';
 import {
   BellRing,
+  Calendar as CalendarIcon,
   CalendarClock,
+  Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Circle,
+  Copy,
+  Droplets,
+  Sprout,
   Users,
 } from 'lucide-react';
-import {requestNotificationPermission, sendGardenNotification} from '../lib/notifications';
+import {
+  getIndonesianDayName,
+  requestNotificationPermission,
+  sendGardenNotification,
+} from '../lib/notifications';
 import type {GardenState, NotificationSettings, PicketDay} from '../types/garden';
 
 interface ScheduleSectionProps {
@@ -15,13 +26,219 @@ interface ScheduleSectionProps {
   onUpdateNotifSettings: (settings: NotificationSettings) => Promise<void>;
 }
 
+const MONTH_NAMES_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+const WEEKDAY_HEADERS: {short: string; full: PicketDay}[] = [
+  {short: 'Sen', full: 'Senin'},
+  {short: 'Sel', full: 'Selasa'},
+  {short: 'Rab', full: 'Rabu'},
+  {short: 'Kam', full: 'Kamis'},
+  {short: 'Jum', full: 'Jumat'},
+  {short: 'Sab', full: 'Sabtu'},
+  {short: 'Min', full: 'Minggu'},
+];
+
+function toLocalIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function splitNameAndClass(memberLabel: string): {name: string; className: string} {
+  const match = memberLabel.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  if (match) {
+    return {name: match[1].trim(), className: match[2].trim()};
+  }
+  return {name: memberLabel.trim(), className: ''};
+}
+
 export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
   state,
   onToggleReminder,
   onUpdateNotifSettings,
 }) => {
+  const todayDate = useMemo(() => new Date(), []);
+  const todayIso = useMemo(() => toLocalIsoDate(todayDate), [todayDate]);
+
+  const [viewYear, setViewYear] = useState<number>(todayDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState<number>(todayDate.getMonth());
+  const [selectedIso, setSelectedIso] = useState<string>(todayIso);
+  const [copiedDayText, setCopiedDayText] = useState(false);
+
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
   const [settings, setSettings] = useState<NotificationSettings>(state.notificationSettings);
+
+  const picketByDay = useMemo(() => {
+    return new Map(state.picketSchedule.map((item) => [item.day, item]));
+  }, [state.picketSchedule]);
+
+  const journalsByDate = useMemo(() => {
+    const map = new Map<string, number>();
+    state.journals.forEach((j) => {
+      map.set(j.date, (map.get(j.date) ?? 0) + 1);
+    });
+    return map;
+  }, [state.journals]);
+
+  const harvestsByDate = useMemo(() => {
+    const map = new Map<string, number>();
+    state.harvests.forEach((h) => {
+      map.set(h.date, (map.get(h.date) ?? 0) + 1);
+    });
+    return map;
+  }, [state.harvests]);
+
+  const calendarCells = useMemo(() => {
+    const firstOfMonth = new Date(viewYear, viewMonth, 1);
+    // Convert JS getDay() (0=Sun..6=Sat) to Monday-first index (0=Mon..6=Sun)
+    const startOffset = (firstOfMonth.getDay() + 6) % 7;
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+    const cells: Array<{
+      key: string;
+      iso: string | null;
+      dayNum: number | null;
+      dayName: PicketDay | null;
+      isWeekend: boolean;
+      isToday: boolean;
+      isSelected: boolean;
+      memberCount: number;
+      isFertilizing: boolean;
+      journalCount: number;
+      harvestCount: number;
+    }> = [];
+
+    for (let i = 0; i < totalCells; i++) {
+      const dayNum = i - startOffset + 1;
+      if (dayNum < 1 || dayNum > daysInMonth) {
+        cells.push({
+          key: `empty-${i}`,
+          iso: null,
+          dayNum: null,
+          dayName: null,
+          isWeekend: false,
+          isToday: false,
+          isSelected: false,
+          memberCount: 0,
+          isFertilizing: false,
+          journalCount: 0,
+          harvestCount: 0,
+        });
+        continue;
+      }
+
+      const cellDate = new Date(viewYear, viewMonth, dayNum, 12, 0, 0);
+      const iso = toLocalIsoDate(cellDate);
+      const dayName = getIndonesianDayName(cellDate);
+      const schedule = picketByDay.get(dayName);
+      const isWeekend = dayName === 'Sabtu' || dayName === 'Minggu';
+
+      cells.push({
+        key: iso,
+        iso,
+        dayNum,
+        dayName,
+        isWeekend,
+        isToday: iso === todayIso,
+        isSelected: iso === selectedIso,
+        memberCount: isWeekend ? 0 : (schedule?.members.length ?? 0),
+        isFertilizing: Boolean(schedule?.fertilizingDay),
+        journalCount: journalsByDate.get(iso) ?? 0,
+        harvestCount: harvestsByDate.get(iso) ?? 0,
+      });
+    }
+
+    return cells;
+  }, [viewYear, viewMonth, selectedIso, todayIso, picketByDay, journalsByDate, harvestsByDate]);
+
+  const selectedDateObj = useMemo(() => {
+    const parsed = new Date(`${selectedIso}T12:00:00`);
+    return Number.isNaN(parsed.getTime()) ? todayDate : parsed;
+  }, [selectedIso, todayDate]);
+
+  const selectedDayName = useMemo(
+    () => getIndonesianDayName(selectedDateObj),
+    [selectedDateObj],
+  );
+  const selectedPicket = picketByDay.get(selectedDayName);
+  const selectedIsWeekend = selectedDayName === 'Sabtu' || selectedDayName === 'Minggu';
+  const selectedFormattedDate = `${selectedDayName}, ${selectedDateObj.getDate()} ${
+    MONTH_NAMES_ID[selectedDateObj.getMonth()]
+  } ${selectedDateObj.getFullYear()}`;
+
+  const selectedDayJournals = useMemo(
+    () => state.journals.filter((j) => j.date === selectedIso),
+    [state.journals, selectedIso],
+  );
+  const selectedDayHarvests = useMemo(
+    () => state.harvests.filter((h) => h.date === selectedIso),
+    [state.harvests, selectedIso],
+  );
+
+  const handlePrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewYear((y) => y - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewYear((y) => y + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const handleJumpToday = () => {
+    setViewYear(todayDate.getFullYear());
+    setViewMonth(todayDate.getMonth());
+    setSelectedIso(todayIso);
+  };
+
+  const handleCopyDaySchedule = async () => {
+    const officers = selectedPicket?.members ?? ['Petugas sukarela'];
+    const lines = [
+      `🌱 *JADWAL MENYIRAM TANAMAN IRMA NURUL IHSAN*`,
+      `📅 *${selectedFormattedDate}*`,
+      ``,
+      ...officers.map((m, idx) => {
+        const parsed = splitNameAndClass(m);
+        return parsed.className
+          ? `${idx + 1}. ${parsed.name} — ${parsed.className}`
+          : `${idx + 1}. ${parsed.name}`;
+      }),
+      ``,
+      `💧 Menyiram pagi dan sore (waktu menyesuaikan).`,
+      selectedPicket?.fertilizingDay
+        ? `🌿 Agenda tambahan: ${selectedPicket.fertilizingNote}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    await navigator.clipboard.writeText(lines);
+    setCopiedDayText(true);
+    setTimeout(() => setCopiedDayText(false), 2500);
+  };
 
   const handleEnablePush = async () => {
     const perm = await requestNotificationPermission();
@@ -74,23 +291,281 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     <div className="space-y-6 sm:space-y-8">
       <div className="border-b border-slate-200 pb-4">
         <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
-          Jadwal Piket & Pengingat Perawatan Kebun
+          Jadwal Menyiram & Kalender Piket Kebun
         </h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Pembagian regu piket harian anggota IRMA beserta pengaturan pengingat penyiraman, pemupukan, dan kontrol kesehatan tanaman
+          Klik tanggal pada kalender untuk melihat daftar petugas piket yang bertugas hari tersebut, beserta tugas penyiraman pagi &amp; sore
         </p>
       </div>
 
-      {/* Jadwal Piket */}
+      {/* SECTION 1: Kalender Interaktif & Detail Petugas Tanggal Dipilih */}
       <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
-        <div className="border-b border-slate-100 pb-4 flex items-center justify-between gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Interactive Monthly Calendar */}
+          <div className="lg:col-span-7 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                  <CalendarIcon className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+                  {MONTH_NAMES_ID[viewMonth]} {viewYear}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Pilih tanggal untuk menampilkan petugas piket menyiram tanaman
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handlePrevMonth}
+                  aria-label="Bulan sebelumnya"
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white w-9 h-9 text-slate-700 hover:bg-slate-50"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleJumpToday}
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 h-9 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap"
+                >
+                  Hari Ini
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextMonth}
+                  aria-label="Bulan berikutnya"
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white w-9 h-9 text-slate-700 hover:bg-slate-50"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Weekday Header */}
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center">
+              {WEEKDAY_HEADERS.map((w) => (
+                <div
+                  key={w.short}
+                  className={`py-1.5 text-[11px] font-semibold uppercase tracking-wide ${
+                    w.full === 'Sabtu' || w.full === 'Minggu'
+                      ? 'text-slate-400'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  {w.short}
+                </div>
+              ))}
+            </div>
+
+            {/* Calendar Day Grid */}
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+              {calendarCells.map((cell) => {
+                if (!cell.iso || !cell.dayNum) {
+                  return <div key={cell.key} className="min-h-[54px] sm:min-h-[62px]" />;
+                }
+
+                return (
+                  <button
+                    key={cell.key}
+                    type="button"
+                    onClick={() => setSelectedIso(cell.iso!)}
+                    aria-pressed={cell.isSelected}
+                    aria-label={`${cell.dayName} ${cell.dayNum} ${MONTH_NAMES_ID[viewMonth]} ${viewYear}${
+                      cell.memberCount > 0 ? `, ${cell.memberCount} petugas piket` : ', piket sukarela'
+                    }`}
+                    className={`relative rounded-xl border p-1.5 sm:p-2 min-h-[54px] sm:min-h-[62px] flex flex-col items-start justify-between text-left transition-all ${
+                      cell.isSelected
+                        ? 'border-emerald-800 bg-emerald-800 text-white shadow-sm'
+                        : cell.isToday
+                          ? 'border-emerald-600 bg-emerald-50/80 text-slate-900 hover:bg-emerald-100/70'
+                          : cell.isWeekend
+                            ? 'border-slate-100 bg-slate-50/70 text-slate-500 hover:border-slate-300'
+                            : 'border-slate-200/80 bg-white text-slate-900 hover:border-emerald-400 hover:bg-emerald-50/40'
+                    }`}
+                  >
+                    <div className="w-full flex items-center justify-between gap-1">
+                      <span className="text-xs sm:text-sm font-mono font-semibold tabular-nums">
+                        {cell.dayNum}
+                      </span>
+                      <span className="flex items-center gap-0.5">
+                        {cell.isFertilizing && (
+                          <span
+                            title="Jadwal Pemupukan"
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              cell.isSelected ? 'bg-amber-300' : 'bg-emerald-600'
+                            }`}
+                          />
+                        )}
+                        {(cell.journalCount > 0 || cell.harvestCount > 0) && (
+                          <span
+                            title="Ada catatan jurnal / panen"
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              cell.isSelected ? 'bg-white' : 'bg-sky-600'
+                            }`}
+                          />
+                        )}
+                      </span>
+                    </div>
+
+                    <span
+                      className={`text-[10px] leading-tight truncate w-full ${
+                        cell.isSelected
+                          ? 'text-emerald-100 font-medium'
+                          : cell.isWeekend
+                            ? 'text-slate-400'
+                            : 'text-emerald-800 font-medium'
+                      }`}
+                    >
+                      {cell.isWeekend ? 'Sukarela' : `${cell.memberCount} ptg`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-[11px] text-slate-500">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-600" />
+                Jadwal pemupukan (Senin &amp; Kamis)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-sky-600" />
+                Terdapat catatan jurnal / panen
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded border border-emerald-600 bg-emerald-50 inline-block" />
+                Hari ini
+              </span>
+            </div>
+          </div>
+
+          {/* Selected Date Roster Panel */}
+          <div className="lg:col-span-5 rounded-2xl border border-emerald-200/80 bg-[#F7FAF7] p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-emerald-200/60 pb-3">
+              <div>
+                <div className="text-xs font-medium text-emerald-800 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                  Petugas Piket Tanggal Dipilih
+                  {selectedIso === todayIso && (
+                    <span className="ml-1 rounded bg-emerald-800 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      Hari Ini
+                    </span>
+                  )}
+                </div>
+                <h3 className="mt-1 font-display text-lg font-bold text-slate-900">
+                  {selectedFormattedDate}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyDaySchedule()}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-50 shrink-0"
+              >
+                {copiedDayText ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                    Tersalin
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    Salin WA
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Duty Officers List */}
+            <div>
+              <div className="text-xs font-semibold text-slate-700 mb-2">
+                {selectedIsWeekend
+                  ? 'Petugas Akhir Pekan:'
+                  : `Daftar Petugas (${selectedPicket?.members.length ?? 0} anggota):`}
+              </div>
+              <ul className="space-y-2">
+                {(selectedPicket?.members ?? ['Petugas sukarela yang ditunjuk Ketua Umum']).map(
+                  (member, idx) => {
+                    const {name, className} = splitNameAndClass(member);
+                    return (
+                      <li
+                        key={member}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2.5"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-mono font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="text-sm font-medium text-slate-900 truncate">
+                            {name}
+                          </span>
+                        </div>
+                        {className && (
+                          <span className="text-xs font-mono font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200/80 rounded-md px-2 py-0.5 shrink-0">
+                            {className}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  },
+                )}
+              </ul>
+            </div>
+
+            {/* Watering & Care Instructions */}
+            <div className="rounded-xl border border-emerald-200/80 bg-white p-3.5 space-y-2 text-xs">
+              <div className="flex items-start gap-2 text-slate-800">
+                <Droplets className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <div className="font-semibold text-slate-900">
+                    Menyiram Tanaman Pagi &amp; Sore
+                  </div>
+                  <div className="text-slate-600 mt-0.5">
+                    Setiap petugas menyiram tanaman pagi dan sore, untuk waktunya bisa menyesuaikan.
+                  </div>
+                </div>
+              </div>
+              {selectedPicket?.fertilizingNote && (
+                <div className="flex items-start gap-2 pt-2 border-t border-slate-100 text-slate-700">
+                  <Sprout className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div>
+                    <span className="font-semibold text-emerald-900">Agenda Hari {selectedDayName}: </span>
+                    {selectedPicket.fertilizingNote}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Recorded Journals / Harvests on this Clicked Date */}
+            {(selectedDayJournals.length > 0 || selectedDayHarvests.length > 0) && (
+              <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5 space-y-1.5 text-xs">
+                <div className="font-semibold text-sky-950">
+                  Aktivitas Kebun Tercatat pada {selectedIso}:
+                </div>
+                {selectedDayJournals.map((j) => (
+                  <div key={j.id} className="text-sky-900">
+                    • Jurnal {j.stage} ({j.weather}) — {j.issueAndAction || j.condition}
+                  </div>
+                ))}
+                {selectedDayHarvests.map((h) => (
+                  <div key={h.id} className="text-sky-900">
+                    • Panen {h.plantName}: {h.weightGrams}g ({h.quantityPlants} tanaman)
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 2: Rekap Lengkap Jadwal Menyiram Tanaman (Senin – Minggu) */}
+      <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
+        <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
               <Users className="w-5 h-5 text-emerald-700" aria-hidden="true" />
-              Jadwal Piket Kebun IRMA Nurul Ihsan
+              Rekap Daftar Piket Lengkap (Senin – Minggu)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Pembagian tugas harian anggota kelas X, XI, dan XII beserta jadwal siram dan pemupukan
+              Ekstrakurikuler IRMA Nurul Ihsan SMAN 2 Ciamis · Setiap petugas menyiram pagi dan sore (waktu menyesuaikan)
             </p>
           </div>
         </div>
@@ -98,25 +573,35 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
         {/* Mobile Card View */}
         <div className="mt-4 md:hidden divide-y divide-slate-100">
           {state.picketSchedule.map((row) => (
-            <div key={row.day} className="py-3.5 space-y-1.5">
+            <div key={row.day} className="py-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-slate-900">{row.day}</span>
-                <span className="text-xs font-mono tabular-nums text-slate-500">
-                  {row.wateringMorning} & {row.wateringEvening} WIB
+                <span className="text-xs font-medium text-emerald-800">
+                  {row.wateringMorning} &amp; {row.wateringEvening}
                 </span>
               </div>
-              <div className="text-xs text-slate-700 leading-relaxed">{row.members.join(', ')}</div>
-              <div className="text-xs">
-                {row.fertilizingDay ? (
-                  <span className="font-medium text-emerald-800">
-                    Jadwal Pemupukan · {row.fertilizingNote}
-                  </span>
-                ) : row.fertilizingNote ? (
-                  <span className="text-slate-600">{row.fertilizingNote}</span>
-                ) : (
-                  <span className="text-slate-400">Siram & kontrol hama rutin</span>
-                )}
-              </div>
+              <ul className="space-y-1 text-xs text-slate-700">
+                {row.members.map((m) => {
+                  const {name, className} = splitNameAndClass(m);
+                  return (
+                    <li key={m} className="flex items-center justify-between gap-2">
+                      <span>{name}</span>
+                      {className && (
+                        <span className="font-mono text-slate-500 shrink-0">{className}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {row.fertilizingNote && (
+                <div className="text-xs text-slate-500">
+                  {row.fertilizingDay ? (
+                    <span className="font-medium text-emerald-800">{row.fertilizingNote}</span>
+                  ) : (
+                    row.fertilizingNote
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -127,9 +612,9 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
             <thead>
               <tr className="border-b border-slate-200 text-xs text-slate-500">
                 <th className="py-2.5 pr-4 font-semibold">Hari</th>
-                <th className="py-2.5 pr-4 font-semibold">Petugas Piket</th>
-                <th className="py-2.5 pr-4 font-semibold">Jam Siram</th>
-                <th className="py-2.5 font-semibold">Agenda Khusus / Pemupukan</th>
+                <th className="py-2.5 pr-4 font-semibold">Petugas Piket &amp; Kelas</th>
+                <th className="py-2.5 pr-4 font-semibold">Waktu Siram</th>
+                <th className="py-2.5 font-semibold">Agenda &amp; Catatan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -139,10 +624,22 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                     {row.day}
                   </td>
                   <td className="py-3 pr-4 text-slate-700 align-top">
-                    {row.members.join(', ')}
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-6 gap-y-1">
+                      {row.members.map((m) => {
+                        const {name, className} = splitNameAndClass(m);
+                        return (
+                          <div key={m} className="text-xs sm:text-sm">
+                            <span className="font-medium text-slate-800">{name}</span>
+                            {className && (
+                              <span className="text-slate-500 font-mono text-xs"> — {className}</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </td>
-                  <td className="py-3 pr-4 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap align-top">
-                    {row.wateringMorning} & {row.wateringEvening}
+                  <td className="py-3 pr-4 text-xs font-medium text-emerald-900 whitespace-nowrap align-top">
+                    {row.wateringMorning} &amp; {row.wateringEvening}
                   </td>
                   <td className="py-3 text-xs align-top">
                     {row.fertilizingDay ? (
@@ -150,9 +647,9 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                         Jadwal Pemupukan · {row.fertilizingNote}
                       </span>
                     ) : row.fertilizingNote ? (
-                      <span className="text-slate-700">{row.fertilizingNote}</span>
+                      <span className="text-slate-600">{row.fertilizingNote}</span>
                     ) : (
-                      <span className="text-slate-400">Siram & kontrol hama rutin</span>
+                      <span className="text-slate-400">Siram &amp; kontrol hama rutin</span>
                     )}
                   </td>
                 </tr>
@@ -162,13 +659,13 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
         </div>
       </section>
 
-      {/* Notifikasi & Pengingat */}
+      {/* SECTION 3: Notifikasi & Pengingat */}
       <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-4">
           <div>
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
               <BellRing className="w-5 h-5 text-emerald-700" aria-hidden="true" />
-              Notifikasi Pengingat Harian, Pemupukan & Kesehatan Mingguan
+              Notifikasi Pengingat Harian, Pemupukan &amp; Kesehatan Mingguan
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Pengingat otomatis untuk jadwal siram pagi/sore, pemupukan berkala, dan push update kesehatan tanaman

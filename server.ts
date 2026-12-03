@@ -30,7 +30,10 @@ function loadDatabase(): GardenState {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as GardenState;
       if (parsed && Array.isArray(parsed.plants) && Array.isArray(parsed.journals)) {
-        return parsed;
+        return {
+          ...parsed,
+          picketSchedule: structuredClone(INITIAL_GARDEN_STATE.picketSchedule),
+        };
       }
     }
   } catch (err) {
