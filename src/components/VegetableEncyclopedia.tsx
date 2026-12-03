@@ -438,7 +438,7 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
                       type="url"
                       value={domainDraft}
                       onChange={(e) => setDomainDraft(e.target.value)}
-                      placeholder="https://kebun-irma-sman2ciamis.vercel.app"
+                      placeholder="https://kemas.vercel.app"
                       className="min-w-0 flex-1 rounded border border-slate-300 px-2 py-1 text-[11px] font-mono"
                     />
                     <button

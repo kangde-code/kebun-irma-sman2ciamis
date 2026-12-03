@@ -1,4 +1,5 @@
-export const VERCEL_PUBLIC_URL = 'https://kebun-irma-sman2ciamis.vercel.app';
+export const VERCEL_PUBLIC_URL = 'https://kemas.vercel.app';
+const LEGACY_VERCEL_URL = 'https://kebun-irma-sman2ciamis.vercel.app';
 export const AI_STUDIO_SHARED_URL =
   'https://ais-pre-bwkk7wuf7lf3mdlqjljh2h-576365272641.asia-east1.run.app';
 
@@ -26,7 +27,12 @@ export function getQrBaseUrl(): string {
   try {
     const saved = window.localStorage.getItem(QR_BASE_STORAGE_KEY);
     if (saved && /^https?:\/\//i.test(saved) && !saved.includes('ais-dev-')) {
-      return normalizeBaseUrl(saved);
+      const normalized = normalizeBaseUrl(saved);
+      if (normalized === LEGACY_VERCEL_URL) {
+        window.localStorage.setItem(QR_BASE_STORAGE_KEY, VERCEL_PUBLIC_URL);
+        return VERCEL_PUBLIC_URL;
+      }
+      return normalized;
     }
   } catch {
     // Ignore storage access errors
