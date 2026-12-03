@@ -130,11 +130,11 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-            <Sprout className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+            <Sprout className="w-5 h-5 text-emerald-700 shrink-0" aria-hidden="true" />
             Ensiklopedia Sayuran Kebun & Label QR Siap Pindai
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -144,7 +144,7 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
         <button
           type="button"
           onClick={() => setShowAddPlant(!showAddPlant)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap self-start sm:self-auto"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap self-start sm:self-auto min-h-[40px]"
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           Tambah Data Tanaman
@@ -256,15 +256,15 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
       )}
 
       {/* Plant Selector Tabs */}
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         {state.plants.map((plant) => (
           <button
             key={plant.id}
             type="button"
             onClick={() => setSelectedPlantId(plant.id)}
-            className={`rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors ${
+            className={`rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
               selectedPlant?.id === plant.id
-                ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
+                ? 'border-emerald-700 bg-emerald-50 text-emerald-900 font-semibold'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
@@ -457,7 +457,7 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenPassport(selectedPlant)}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-900"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-3 py-2.5 text-xs font-medium text-white hover:bg-emerald-900 min-h-[44px]"
               >
                 <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                 Buka Halaman Scan QR
@@ -465,7 +465,7 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadQrPng}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 min-h-[44px]"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 Unduh Gambar QR (PNG)
@@ -473,7 +473,7 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
               <button
                 type="button"
                 onClick={handleCopyQrLink}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 min-h-[44px]"
               >
                 <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                 {copiedLink ? 'Tautan QR Tersalin!' : 'Salin Tautan QR'}

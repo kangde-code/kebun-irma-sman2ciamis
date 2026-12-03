@@ -122,7 +122,7 @@ export const GardenMapSection: React.FC<GardenMapSectionProps> = ({state, isOnli
     : null;
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
@@ -182,7 +182,7 @@ export const GardenMapSection: React.FC<GardenMapSectionProps> = ({state, isOnli
                   Koneksi offline terdeteksi — jika peta jalan belum tercache, beralih ke Denah Lahan Offline untuk navigasi penuh tanpa sinyal.
                 </div>
               )}
-              <div ref={leafletContainerRef} className="w-full h-[400px] bg-slate-100" />
+              <div ref={leafletContainerRef} className="w-full h-[280px] sm:h-[360px] lg:h-[420px] bg-slate-100" />
             </div>
           ) : (
             <div className="rounded-xl border border-slate-200 bg-[#F4F8F4] p-4">
@@ -322,7 +322,7 @@ export const GardenMapSection: React.FC<GardenMapSectionProps> = ({state, isOnli
                 key={pin.id}
                 type="button"
                 onClick={() => setSelectedPin(pin)}
-                className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 text-xs transition-colors ${
+                className={`w-full px-4 py-3 text-left flex items-center justify-between gap-3 text-xs transition-colors min-h-[44px] ${
                   selectedPin.id === pin.id ? 'bg-emerald-50 text-emerald-950 font-semibold' : 'bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >

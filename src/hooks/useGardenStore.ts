@@ -121,6 +121,7 @@ function buildPlantDoc(p: PlantProfile, uid: string, withServerTimestamps = true
 
 function buildJournalDoc(j: DailyJournalEntry, uid: string) {
   const recorder = (j.recorderName || '').trim().slice(0, 120);
+  const photoId = j.photoId ? sanitizeId(j.photoId, 'p') : '';
   return {
     id: sanitizeId(j.id, 'j'),
     date: (j.date || new Date().toISOString().slice(0, 10)).slice(0, 20),
@@ -146,6 +147,7 @@ function buildJournalDoc(j: DailyJournalEntry, uid: string) {
     condition: (j.condition || 'Segar, baik').trim().slice(0, 240) || 'Segar, baik',
     issueAndAction: (j.issueAndAction || '').slice(0, 600),
     documented: Boolean(j.documented),
+    ...(photoId ? {photoId} : {}),
     supervisorInitials: (j.supervisorInitials || '').slice(0, 16),
     ...(recorder ? {recorderName: recorder} : {}),
     isClubShared: true,
@@ -530,6 +532,35 @@ export function useGardenStore() {
                 }
                 break;
               }
+              case 'TOGGLE_JOURNAL_PARAF': {
+                const {id, supervisorInitials} = item.payload as {
+                  id: string;
+                  supervisorInitials: string;
+                };
+                const safeId = sanitizeId(id, 'j');
+                const docRef = doc(db, 'journals', safeId);
+                try {
+                  await updateDoc(docRef, {
+                    supervisorInitials: (supervisorInitials || '').slice(0, 16),
+                    updatedAt: serverTimestamp(),
+                  });
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : String(err);
+                  if (msg.includes('No document to update') || msg.includes('not-found')) {
+                    const localJournal = stateRef.current.journals.find((j) => j.id === id);
+                    if (localJournal) {
+                      try {
+                        await setDoc(docRef, buildJournalDoc(localJournal, currentUser.uid));
+                      } catch (createErr) {
+                        handleFirestoreError(createErr, OperationType.CREATE, `journals/${safeId}`);
+                      }
+                    }
+                  } else {
+                    handleFirestoreError(err, OperationType.UPDATE, `journals/${safeId}`);
+                  }
+                }
+                break;
+              }
               case 'TOGGLE_REMINDER': {
                 const {id, completedToday, lastCompletedAt} = item.payload as {
                   id: string;
@@ -630,6 +661,35 @@ export function useGardenStore() {
                   }
                 } catch (err) {
                   handleFirestoreError(err, OperationType.DELETE, `photos/${safeId}`);
+                }
+                break;
+              }
+              case 'TOGGLE_PHOTO_VERIFY': {
+                const {id, verifiedByAdvisor} = item.payload as {
+                  id: string;
+                  verifiedByAdvisor: boolean;
+                };
+                const safeId = sanitizeId(id, 'p');
+                const docRef = doc(db, 'photos', safeId);
+                try {
+                  await updateDoc(docRef, {
+                    verifiedByAdvisor: Boolean(verifiedByAdvisor),
+                    updatedAt: serverTimestamp(),
+                  });
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : String(err);
+                  if (msg.includes('No document to update') || msg.includes('not-found')) {
+                    const localPhoto = stateRef.current.photos.find((p) => p.id === id);
+                    if (localPhoto) {
+                      try {
+                        await setDoc(docRef, buildPhotoDoc(localPhoto, currentUser.uid));
+                      } catch (createErr) {
+                        handleFirestoreError(createErr, OperationType.CREATE, `photos/${safeId}`);
+                      }
+                    }
+                  } else {
+                    handleFirestoreError(err, OperationType.UPDATE, `photos/${safeId}`);
+                  }
                 }
                 break;
               }
@@ -823,6 +883,7 @@ export function useGardenStore() {
                   condition: String(data.condition || ''),
                   issueAndAction: String(data.issueAndAction || ''),
                   documented: Boolean(data.documented),
+                  ...(data.photoId ? {photoId: String(data.photoId)} : {}),
                   supervisorInitials: String(data.supervisorInitials || ''),
                   ...(data.recorderName ? {recorderName: String(data.recorderName)} : {}),
                   createdAt: toIsoString(data.createdAt, new Date().toISOString()),
@@ -1042,6 +1103,25 @@ export function useGardenStore() {
     [commitMutation],
   );
 
+  const toggleJournalParaf = useCallback(
+    async (id: string) => {
+      const target = stateRef.current.journals.find((j) => j.id === id);
+      if (!target) return;
+      const nextInitials = target.supervisorInitials ? '' : 'DS';
+      await commitMutation(
+        'TOGGLE_JOURNAL_PARAF',
+        {id, supervisorInitials: nextInitials},
+        (prev) => ({
+          ...prev,
+          journals: prev.journals.map((j) =>
+            j.id === id ? {...j, supervisorInitials: nextInitials} : j,
+          ),
+        }),
+      );
+    },
+    [commitMutation],
+  );
+
   const toggleReminder = useCallback(
     async (id: string) => {
       const target = stateRef.current.careReminders.find((r) => r.id === id);
@@ -1054,6 +1134,30 @@ export function useGardenStore() {
           r.id === id ? {...r, completedToday, lastCompletedAt} : r,
         ),
       }));
+    },
+    [commitMutation],
+  );
+
+  const completeRemindersByTypes = useCallback(
+    async (types: CareTaskReminder['type'][]) => {
+      if (types.length === 0) return;
+      const targets = stateRef.current.careReminders.filter(
+        (r) => types.includes(r.type) && !r.completedToday,
+      );
+      if (targets.length === 0) return;
+      const nowIso = new Date().toISOString();
+      for (const target of targets) {
+        await commitMutation(
+          'TOGGLE_REMINDER',
+          {id: target.id, completedToday: true, lastCompletedAt: nowIso},
+          (prev) => ({
+            ...prev,
+            careReminders: prev.careReminders.map((r) =>
+              r.id === target.id ? {...r, completedToday: true, lastCompletedAt: nowIso} : r,
+            ),
+          }),
+        );
+      }
     },
     [commitMutation],
   );
@@ -1134,6 +1238,25 @@ export function useGardenStore() {
     [commitMutation],
   );
 
+  const togglePhotoVerified = useCallback(
+    async (id: string) => {
+      const target = stateRef.current.photos.find((p) => p.id === id);
+      if (!target) return;
+      const nextVerified = !target.verifiedByAdvisor;
+      await commitMutation(
+        'TOGGLE_PHOTO_VERIFY',
+        {id, verifiedByAdvisor: nextVerified},
+        (prev) => ({
+          ...prev,
+          photos: prev.photos.map((p) =>
+            p.id === id ? {...p, verifiedByAdvisor: nextVerified} : p,
+          ),
+        }),
+      );
+    },
+    [commitMutation],
+  );
+
   const addPlant = useCallback(
     async (plant: PlantProfile) => {
       await commitMutation('ADD_PLANT', plant, (prev) => ({
@@ -1195,13 +1318,16 @@ export function useGardenStore() {
     syncNow: () => syncNow(true),
     addJournal,
     deleteJournal,
+    toggleJournalParaf,
     toggleReminder,
+    completeRemindersByTypes,
     addHarvest,
     deleteHarvest,
     addFinance,
     deleteFinance,
     addPhoto,
     deletePhoto,
+    togglePhotoVerified,
     addPlant,
     logWeeklyReport,
     deleteWeeklyReport,

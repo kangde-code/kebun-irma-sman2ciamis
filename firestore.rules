@@ -92,7 +92,7 @@ service cloud.firestore {
       data.keys().hasOnly([
         'id', 'date', 'dayName', 'weekNumber', 'stage', 'plantId', 'petugas',
         'weather', 'activities', 'sample1Cm', 'sample2Cm', 'sample3Cm',
-        'leafCount', 'condition', 'issueAndAction', 'documented',
+        'leafCount', 'condition', 'issueAndAction', 'documented', 'photoId',
         'supervisorInitials', 'recorderName', 'isClubShared', 'authorUid', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
@@ -111,6 +111,7 @@ service cloud.firestore {
       data.condition is string && data.condition.size() >= 1 && data.condition.size() <= 240 &&
       (!('issueAndAction' in data) || (data.issueAndAction is string && data.issueAndAction.size() <= 600)) &&
       (!('documented' in data) || data.documented is bool) &&
+      (!('photoId' in data) || isValidId(data.photoId)) &&
       (!('supervisorInitials' in data) || (data.supervisorInitials is string && data.supervisorInitials.size() <= 16)) &&
       (!('recorderName' in data) || (data.recorderName is string && data.recorderName.size() <= 120)) &&
       data.isClubShared == true &&
@@ -293,7 +294,7 @@ service cloud.firestore {
         (existing().authorUid == request.auth.uid || isAdmin()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'stage', 'weather', 'activities', 'sample1Cm', 'sample2Cm', 'sample3Cm',
-          'leafCount', 'condition', 'issueAndAction', 'documented', 'supervisorInitials',
+          'leafCount', 'condition', 'issueAndAction', 'documented', 'photoId', 'supervisorInitials',
           'recorderName', 'updatedAt'
         ]);
       allow delete: if isVerifiedUser() && isValidId(journalId) && (existing().authorUid == request.auth.uid || isAdmin());

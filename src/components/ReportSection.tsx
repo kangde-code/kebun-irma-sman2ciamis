@@ -180,9 +180,9 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       {/* Output PDF Jurnal Resmi Format Upload + Laporan Bulanan + CSV */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
@@ -254,7 +254,7 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
       </section>
 
       {/* Weekly Report Form with Nama Pencatat Dropdown (Members & Pembina) */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
         <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
@@ -469,7 +469,7 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
       </section>
 
       {/* Refleksi Akhir Siklus */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
         <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">
@@ -497,7 +497,7 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
             <button
               type="button"
               onClick={() => void applyReflectionPreset(buildDynamicReflectionFromState(state))}
-              className="rounded-lg bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 transition-colors whitespace-nowrap"
+              className="rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 transition-colors min-h-[40px]"
             >
               Isi Otomatis dari Data Kebun Saat Ini
             </button>
@@ -507,7 +507,7 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
                 type="button"
                 title={packet.description}
                 onClick={() => void applyReflectionPreset(packet.values)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-emerald-700 hover:text-emerald-900 transition-colors whitespace-nowrap"
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-emerald-700 hover:text-emerald-900 transition-colors min-h-[40px] text-left"
               >
                 {packet.label}
               </button>

@@ -77,6 +77,17 @@ function applyMutation(state: GardenState, mutation: SyncMutation): GardenState 
       }
       break;
     }
+    case 'TOGGLE_JOURNAL_PARAF': {
+      const payload = mutation.payload as {id?: string; supervisorInitials?: string};
+      if (payload?.id) {
+        next.journals = next.journals.map((j) =>
+          j.id === payload.id
+            ? {...j, supervisorInitials: String(payload.supervisorInitials ?? '').slice(0, 16)}
+            : j,
+        );
+      }
+      break;
+    }
     case 'TOGGLE_REMINDER': {
       const payload = mutation.payload as {id: string; completedToday: boolean; lastCompletedAt?: string};
       if (payload && payload.id) {
@@ -131,6 +142,15 @@ function applyMutation(state: GardenState, mutation: SyncMutation): GardenState 
       const payload = mutation.payload as {id?: string};
       if (payload?.id) {
         next.photos = next.photos.filter((p) => p.id !== payload.id);
+      }
+      break;
+    }
+    case 'TOGGLE_PHOTO_VERIFY': {
+      const payload = mutation.payload as {id?: string; verifiedByAdvisor?: boolean};
+      if (payload?.id) {
+        next.photos = next.photos.map((p) =>
+          p.id === payload.id ? {...p, verifiedByAdvisor: Boolean(payload.verifiedByAdvisor)} : p,
+        );
       }
       break;
     }

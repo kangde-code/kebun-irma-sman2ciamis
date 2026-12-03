@@ -50,6 +50,19 @@ export const PlantPassportModal: React.FC<PlantPassportModalProps> = ({
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
+            <div className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-white px-2 py-1 shrink-0">
+              <img
+                src="/assets/aistudio/images__1__848b234c.jpg"
+                alt="Logo SMA Negeri 2 Ciamis"
+                className="h-7 w-auto object-contain"
+              />
+              <span className="h-5 w-px bg-slate-200" aria-hidden="true" />
+              <img
+                src="/assets/aistudio/logo_irma_nurul_ihsan_72c5b009.png"
+                alt="Logo IRMA Nurul Ihsan"
+                className="h-7 w-auto object-contain"
+              />
+            </div>
             <div className="min-w-0">
               <div className="text-xs text-emerald-200">
                 Paspor Tanaman QR · Kebun Ekskul IRMA Nurul Ihsan SMAN 2 Ciamis

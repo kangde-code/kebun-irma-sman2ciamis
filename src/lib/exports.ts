@@ -160,30 +160,183 @@ export function exportFinancesCsv(state: GardenState): void {
   );
 }
 
-export function exportMonthlyProgressPdf(state: GardenState, selectedMonth = '2026-11'): void {
-  const doc = new jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4'});
+const LOGO_SCHOOL_URL = '/assets/aistudio/images__1__848b234c.jpg';
+const LOGO_IRMA_URL = '/assets/aistudio/logo_irma_nurul_ihsan_72c5b009.png';
 
-  doc.setFillColor(22, 101, 52);
-  doc.rect(0, 0, 210, 30, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(14);
-  doc.setFont('helvetica', 'bold');
-  doc.text('LAPORAN PROGRES BULANAN KEBUN EKSKUL', 14, 13);
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  doc.text(
-    `Aksi Ekologi ${state.metadata.clubName} • ${state.metadata.schoolName} • ${state.metadata.academicYear}`,
-    14,
-    20,
+interface LoadedPdfImage {
+  dataUrl: string;
+  format: 'PNG' | 'JPEG';
+  width: number;
+  height: number;
+}
+
+interface DualLogos {
+  school: LoadedPdfImage | null;
+  irma: LoadedPdfImage | null;
+}
+
+let cachedLogosPromise: Promise<DualLogos> | null = null;
+
+function loadImageAsDataUrl(
+  url: string,
+  format: 'PNG' | 'JPEG',
+): Promise<LoadedPdfImage | null> {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve(null);
+          return;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        if (format === 'JPEG') {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, w, h);
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const mime = format === 'PNG' ? 'image/png' : 'image/jpeg';
+        const dataUrl = canvas.toDataURL(mime, 0.92);
+        resolve({dataUrl, format, width: w, height: h});
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+function getDualLogos(): Promise<DualLogos> {
+  if (!cachedLogosPromise) {
+    cachedLogosPromise = Promise.all([
+      loadImageAsDataUrl(LOGO_SCHOOL_URL, 'JPEG'),
+      loadImageAsDataUrl(LOGO_IRMA_URL, 'PNG'),
+    ]).then(([school, irma]) => ({school, irma}));
+  }
+  return cachedLogosPromise;
+}
+
+/**
+ * Draw logo inside a square bounding box preserving native aspect ratio (aturan proporsi logo)
+ * and centering within the box for clear-space consistency.
+ */
+function drawProportionalLogo(
+  doc: jsPDF,
+  logo: LoadedPdfImage | null,
+  boxX: number,
+  boxY: number,
+  maxW: number,
+  maxH: number,
+  alignRight = false,
+): void {
+  if (!logo) return;
+  const ratio = Math.min(maxW / logo.width, maxH / logo.height);
+  const drawW = logo.width * ratio;
+  const drawH = logo.height * ratio;
+  const x = alignRight ? boxX + (maxW - drawW) : boxX + (maxW - drawW) / 2;
+  const y = boxY + (maxH - drawH) / 2;
+  doc.addImage(logo.dataUrl, logo.format, x, y, drawW, drawH, undefined, 'FAST');
+}
+
+function drawLandscapeKopHeader(
+  doc: jsPDF,
+  logos: DualLogos,
+  title: string,
+  subtitle: string,
+  primaryGreen: [number, number, number],
+): void {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  const logoSize = 12.5;
+
+  drawProportionalLogo(doc, logos.school, marginX, 7.5, logoSize, logoSize, false);
+  drawProportionalLogo(
+    doc,
+    logos.irma,
+    pageWidth - marginX - logoSize,
+    7.5,
+    logoSize,
+    logoSize,
+    true,
   );
-  doc.text(`Periode Laporan: ${selectedMonth} | Lokasi: ${state.metadata.locationName}`, 14, 26);
+
+  doc.setTextColor(...primaryGreen);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12.5);
+  doc.text(title, pageWidth / 2, 13, {align: 'center'});
+
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(subtitle, pageWidth / 2, 18.2, {align: 'center'});
+
+  doc.setDrawColor(...primaryGreen);
+  doc.setLineWidth(0.45);
+  doc.line(marginX, 21.8, pageWidth - marginX, 21.8);
+}
+
+export async function exportMonthlyProgressPdf(
+  state: GardenState,
+  selectedMonth = '2026-11',
+): Promise<void> {
+  const logos = await getDualLogos();
+  const doc = new jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4'});
+  const primaryGreen: [number, number, number] = [22, 101, 52];
+
+  // Clean white official Kop Surat (sesuai aturan penerapan logo di latar terang dengan clear space)
+  drawProportionalLogo(doc, logos.school, 14, 10, 19, 19, false);
+  drawProportionalLogo(doc, logos.irma, 210 - 14 - 19, 10, 19, 19, true);
+
+  doc.setTextColor(51, 65, 85);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text(state.metadata.schoolName.toUpperCase(), 105, 13.5, {align: 'center'});
+
+  doc.setTextColor(...primaryGreen);
+  doc.setFontSize(10);
+  doc.text(`IKATAN REMAJA MASJID (IRMA) NURUL IHSAN`, 105, 18.5, {align: 'center'});
+
+  doc.setFontSize(12.5);
+  doc.text('LAPORAN PROGRES BULANAN KEBUN EKSKUL', 105, 24.5, {align: 'center'});
+
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(
+    `Periode: ${selectedMonth} | Lokasi: ${state.metadata.locationName} | ${state.metadata.academicYear}`,
+    105,
+    29.5,
+    {align: 'center'},
+  );
+
+  doc.setDrawColor(...primaryGreen);
+  doc.setLineWidth(0.7);
+  doc.line(14, 33, 196, 33);
+  doc.setLineWidth(0.25);
+  doc.line(14, 34.2, 196, 34.2);
 
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
-  doc.text('1. Ringkasan Eksekutif & Kepengurusan', 14, 40);
+  doc.text('1. Ringkasan Eksekutif & Kepengurusan', 14, 42);
 
-  const monthHarvests = state.harvests.filter((h) => h.monthKey === selectedMonth || selectedMonth === 'ALL');
+  const monthHarvests = state.harvests.filter(
+    (h) => h.monthKey === selectedMonth || selectedMonth === 'ALL',
+  );
   const totalGrams = monthHarvests.reduce((acc, h) => acc + h.weightGrams, 0);
   const totalPlantsHarvested = monthHarvests.reduce((acc, h) => acc + h.quantityPlants, 0);
   const totalIncome = state.finances.reduce((acc, f) => acc + f.income, 0);
@@ -192,29 +345,29 @@ export function exportMonthlyProgressPdf(state: GardenState, selectedMonth = '20
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
-  doc.text(`Pembina: ${state.metadata.advisors.join('; ')}`, 14, 47);
-  doc.text(`Koordinator: ${state.metadata.coordinator}`, 14, 52);
+  doc.text(`Pembina: ${state.metadata.advisors.join('; ')}`, 14, 49);
+  doc.text(`Koordinator: ${state.metadata.coordinator}`, 14, 54);
   doc.text(
     `Total Jurnal Tercatat: ${state.journals.length} entri | Panen Periode (${selectedMonth}): ${(
       totalGrams / 1000
     ).toFixed(2)} kg (${totalPlantsHarvested} tanaman)`,
     14,
-    57,
+    59,
   );
   doc.text(
     `Kas Kebun: Pemasukan Rp ${totalIncome.toLocaleString('id-ID')} | Pengeluaran Rp ${totalExpense.toLocaleString(
       'id-ID',
     )} | Saldo Rp ${balance.toLocaleString('id-ID')}`,
     14,
-    62,
+    64,
   );
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('2. Rekap Pertumbuhan Tanaman Sampel', 14, 72);
+  doc.text('2. Rekap Pertumbuhan Tanaman Sampel', 14, 74);
 
   autoTable(doc, {
-    startY: 75,
+    startY: 77,
     head: [['Tanggal', 'Minggu', 'Tahap', 'Sampel 1-3 (cm)', 'Rata2', 'Daun', 'Kondisi & Tindakan']],
     body: state.journals.map((j) => {
       const avg = ((j.sample1Cm + j.sample2Cm + j.sample3Cm) / 3).toFixed(1);
@@ -257,7 +410,7 @@ export function exportMonthlyProgressPdf(state: GardenState, selectedMonth = '20
 
   const afterHarvestY = (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable.finalY + 10;
   const pageHeight = doc.internal.pageSize.getHeight();
-  const signY = afterHarvestY > pageHeight - 45 ? (doc.addPage(), 25) : afterHarvestY;
+  const signY = afterHarvestY > pageHeight - 48 ? (doc.addPage(), 25) : afterHarvestY;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
@@ -289,31 +442,55 @@ function addJournalFooter(doc: jsPDF, pageNum: number) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text(`Jurnal Harian Kebun Ekskul IRMA Nurul Ihsan • Hal. ${pageNum}`, w / 2, h - 8, {
-    align: 'center',
-  });
+  doc.text(
+    `Jurnal Harian Kebun Ekskul IRMA Nurul Ihsan • SMA Negeri 2 Ciamis • Hal. ${pageNum}`,
+    w / 2,
+    h - 8,
+    {
+      align: 'center',
+    },
+  );
 }
 
-export function exportOfficialJournalPdf(state: GardenState): void {
-  // Page 1: Portrait A4 Cover, Instructions & Picket Schedule (mirrors uploaded PDF Page 1)
+export async function exportOfficialJournalPdf(state: GardenState): Promise<void> {
+  const logos = await getDualLogos();
+
+  // Page 1: Portrait A4 Cover, Official Dual-Logo Kop Surat, Instructions & Picket Schedule
   const doc = new jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4'});
   const primaryGreen: [number, number, number] = [43, 93, 42];
   const softGreen: [number, number, number] = [232, 240, 229];
 
-  doc.setTextColor(...primaryGreen);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text('JURNAL HARIAN KEBUN EKSKUL', 105, 22, {align: 'center'});
+  // Official Kop Surat (Logo Sekolah kiri, Kop tengah, Logo Organisasi kanan + garis ganda)
+  drawProportionalLogo(doc, logos.school, 14, 10, 19.5, 19.5, false);
+  drawProportionalLogo(doc, logos.irma, 210 - 14 - 19.5, 10, 19.5, 19.5, true);
 
-  doc.setTextColor(30, 41, 59);
+  doc.setTextColor(51, 65, 85);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(state.metadata.schoolName.toUpperCase(), 105, 14, {align: 'center'});
+
+  doc.setTextColor(...primaryGreen);
+  doc.setFontSize(10.5);
+  doc.text('IKATAN REMAJA MASJID (IRMA) NURUL IHSAN', 105, 19, {align: 'center'});
+
+  doc.setFontSize(14);
+  doc.text('JURNAL HARIAN KEBUN EKSKUL', 105, 25.5, {align: 'center'});
+
+  doc.setTextColor(71, 85, 105);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
+  doc.setFontSize(8.5);
   doc.text(
-    `Aksi Ekologi ${state.metadata.clubName} • ${state.metadata.schoolName} • ${state.metadata.academicYear}`,
+    `Aksi Ekologi ${state.metadata.clubName} • Tahun Pelajaran ${state.metadata.academicYear}`,
     105,
-    29,
+    30.5,
     {align: 'center'},
   );
+
+  doc.setDrawColor(...primaryGreen);
+  doc.setLineWidth(0.7);
+  doc.line(14, 34, 196, 34);
+  doc.setLineWidth(0.25);
+  doc.line(14, 35.2, 196, 35.2);
 
   const primaryPlants = state.plants.map((p) => `${p.name} (${p.latinName})`).join(', ');
   const latestCycle = state.plants[0]?.cycleNumber ?? 1;
@@ -324,9 +501,9 @@ export function exportOfficialJournalPdf(state: GardenState): void {
     state.metadata.secretary;
 
   autoTable(doc, {
-    startY: 35,
+    startY: 39,
     theme: 'grid',
-    styles: {fontSize: 9, cellPadding: 2.2, lineColor: [180, 195, 175], textColor: [15, 23, 42]},
+    styles: {fontSize: 8.8, cellPadding: 2, lineColor: [180, 195, 175], textColor: [15, 23, 42]},
     columnStyles: {
       0: {fillColor: softGreen, fontStyle: 'bold', cellWidth: 46},
       1: {cellWidth: 136},
@@ -344,7 +521,7 @@ export function exportOfficialJournalPdf(state: GardenState): void {
     ],
   });
 
-  const afterIdY = (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable.finalY + 7;
+  const afterIdY = (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable.finalY + 6.5;
   doc.setTextColor(...primaryGreen);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
@@ -352,7 +529,7 @@ export function exportOfficialJournalPdf(state: GardenState): void {
 
   doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.4);
   const rules = [
     '1. Jurnal diisi petugas piket setiap hari setelah menyiram sore melalui aplikasi atau formulir cetak.',
     '2. Centang kegiatan yang dikerjakan (siram pagi/sore, gulma, pupuk, hama) dan kondisi cuaca hari itu.',
@@ -362,20 +539,20 @@ export function exportOfficialJournalPdf(state: GardenState): void {
     '6. Setiap Jumat, Sekretaris/Pencatat memindahkan data ke Rekap Pertumbuhan dan meminta paraf pembina.',
     '7. Bendahara mencatat setiap pengeluaran dan penjualan pada lembar Catatan Produk dan Penjualan.',
   ];
-  let ruleY = afterIdY + 5;
+  let ruleY = afterIdY + 4.8;
   rules.forEach((line) => {
     const wrapped = doc.splitTextToSize(line, 182);
     doc.text(wrapped, 14, ruleY);
-    ruleY += wrapped.length * 4.2;
+    ruleY += wrapped.length * 4;
   });
 
   doc.setTextColor(...primaryGreen);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text('Jadwal Piket Kebun', 14, ruleY + 4);
+  doc.text('Jadwal Piket Kebun', 14, ruleY + 3.5);
 
   autoTable(doc, {
-    startY: ruleY + 7,
+    startY: ruleY + 6.5,
     theme: 'grid',
     head: [['Hari', 'Petugas Piket']],
     body: [
@@ -385,11 +562,11 @@ export function exportOfficialJournalPdf(state: GardenState): void {
       ['Sabtu/Minggu/Libur', 'Petugas sukarela yang ditunjuk Ketua Umum'],
     ],
     headStyles: {fillColor: primaryGreen, textColor: [255, 255, 255], fontSize: 9},
-    styles: {fontSize: 8.5, cellPadding: 2.2, lineColor: [180, 195, 175], textColor: [15, 23, 42]},
+    styles: {fontSize: 8.4, cellPadding: 2, lineColor: [180, 195, 175], textColor: [15, 23, 42]},
     columnStyles: {0: {fontStyle: 'bold', cellWidth: 38}},
   });
 
-  const afterPicketY = (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable.finalY + 6;
+  const afterPicketY = (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable.finalY + 5.5;
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
@@ -403,7 +580,7 @@ export function exportOfficialJournalPdf(state: GardenState): void {
   let pageCounter = 1;
   addJournalFooter(doc, pageCounter);
 
-  // Weekly Pages (Landscape A4 — mirrors Pages 2..11 of uploaded PDF)
+  // Weekly Pages (Landscape A4)
   const weekNumbers = Array.from(
     new Set([
       ...state.journals.map((j) => j.weekNumber),
@@ -438,17 +615,22 @@ export function exportOfficialJournalPdf(state: GardenState): void {
 
     const minDate = weekJournals[0]?.date ?? '-';
     const maxDate = weekJournals[weekJournals.length - 1]?.date ?? '-';
-    const dateRangeLabel = weekReport?.dateRange || (minDate !== '-' ? `${minDate} s.d. ${maxDate}` : '.........................');
+    const dateRangeLabel =
+      weekReport?.dateRange ||
+      (minDate !== '-' ? `${minDate} s.d. ${maxDate}` : '.........................');
 
-    doc.setTextColor(...primaryGreen);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
-    doc.text(`JURNAL HARIAN KEBUN EKSKUL — MINGGU KE-${weekNum}`, 148.5, 16, {align: 'center'});
+    drawLandscapeKopHeader(
+      doc,
+      logos,
+      `JURNAL HARIAN KEBUN EKSKUL — MINGGU KE-${weekNum}`,
+      `${state.metadata.schoolName} • ${state.metadata.clubName} • ${state.metadata.academicYear}`,
+      primaryGreen,
+    );
 
     doc.setTextColor(30, 41, 59);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.text(`Tanggal: ${dateRangeLabel}     Tahap: ${stageStr}`, 14, 23);
+    doc.setFontSize(8.2);
+    doc.text(`Tanggal: ${dateRangeLabel}     Tahap: ${stageStr}`, 14, 26.5);
 
     const rowsByDay = dayRowsOrder.map((dayLabel, idx) => {
       const match: DailyJournalEntry | undefined = weekJournals.find((j) => {
@@ -503,7 +685,7 @@ export function exportOfficialJournalPdf(state: GardenState): void {
     });
 
     autoTable(doc, {
-      startY: 27,
+      startY: 29.5,
       theme: 'grid',
       head: [
         [
@@ -524,13 +706,13 @@ export function exportOfficialJournalPdf(state: GardenState): void {
       headStyles: {
         fillColor: primaryGreen,
         textColor: [255, 255, 255],
-        fontSize: 8,
+        fontSize: 7.8,
         halign: 'center',
         valign: 'middle',
       },
       styles: {
-        fontSize: 7.5,
-        cellPadding: 2,
+        fontSize: 7.4,
+        cellPadding: 1.8,
         lineColor: [165, 185, 160],
         textColor: [15, 23, 42],
         valign: 'top',
@@ -550,48 +732,47 @@ export function exportOfficialJournalPdf(state: GardenState): void {
       },
     });
 
-    const afterWeekY = (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable.finalY + 6;
+    const afterWeekY = (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable.finalY + 5;
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.2);
     doc.setTextColor(15, 23, 42);
-    doc.text('Refleksi minggu ini (apa yang dipelajari dan nilai Panca Waluya yang tampak):', 14, afterWeekY);
+    doc.text(
+      'Refleksi minggu ini (apa yang dipelajari dan nilai Panca Waluya yang tampak):',
+      14,
+      afterWeekY,
+    );
     const reflText =
       weekReport?.pancaWaluyaReflection ||
       '..........................................................................................................................................................................................';
     const reflWrapped = doc.splitTextToSize(reflText, 210);
-    doc.text(reflWrapped, 14, afterWeekY + 5);
+    doc.text(reflWrapped, 14, afterWeekY + 4.5);
 
     const igLink = weekReport?.instagramLink || weekPhotos[0]?.instagramUrl || '-';
-    const recorderInfo = weekReport?.recorderName || weekJournals[0]?.recorderName || state.metadata.secretary;
-    doc.text(`Tautan unggahan Instagram: ${igLink}`, 14, afterWeekY + 17);
-    doc.text(`Nama Pencatat Laporan: ${recorderInfo}`, 14, afterWeekY + 22);
+    const recorderInfo =
+      weekReport?.recorderName || weekJournals[0]?.recorderName || state.metadata.secretary;
+    doc.text(`Tautan unggahan Instagram: ${igLink}`, 14, afterWeekY + 15.5);
+    doc.text(`Nama Pencatat Laporan: ${recorderInfo}`, 14, afterWeekY + 20);
 
     doc.text('Mengetahui,', 250, afterWeekY + 2, {align: 'center'});
     doc.text('Pembina', 250, afterWeekY + 6.5, {align: 'center'});
-    doc.text('(.......................................)', 250, afterWeekY + 22, {align: 'center'});
+    doc.text('(.......................................)', 250, afterWeekY + 20, {align: 'center'});
 
     addJournalFooter(doc, pageCounter);
   }
 
-  // Page: Rekap Pertumbuhan Mingguan (mirrors Page 12-13)
+  // Page: Rekap Pertumbuhan Mingguan
   pageCounter += 1;
   doc.addPage('a4', 'landscape');
-  doc.setTextColor(...primaryGreen);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text('REKAP PERTUMBUHAN MINGGUAN', 148.5, 16, {align: 'center'});
-  doc.setTextColor(51, 65, 85);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text(
+  drawLandscapeKopHeader(
+    doc,
+    logos,
+    'REKAP PERTUMBUHAN MINGGUAN',
     'Diisi Sekretaris/Pencatat setiap Jumat berdasarkan data pengukuran tinggi sampel (cm) dan jumlah daun',
-    148.5,
-    22,
-    {align: 'center'},
+    primaryGreen,
   );
 
   autoTable(doc, {
-    startY: 27,
+    startY: 26,
     theme: 'grid',
     head: [
       [
@@ -616,7 +797,7 @@ export function exportOfficialJournalPdf(state: GardenState): void {
       j.issueAndAction,
     ]),
     headStyles: {fillColor: primaryGreen, textColor: [255, 255, 255], fontSize: 8.5, halign: 'center'},
-    styles: {fontSize: 8.5, cellPadding: 2.5, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
+    styles: {fontSize: 8.5, cellPadding: 2.4, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
     columnStyles: {
       0: {halign: 'center', cellWidth: 22},
       1: {halign: 'center', cellWidth: 34},
@@ -628,22 +809,19 @@ export function exportOfficialJournalPdf(state: GardenState): void {
   });
   addJournalFooter(doc, pageCounter);
 
-  // Page: Catatan Panen (mirrors Page 14)
+  // Page: Catatan Panen
   pageCounter += 1;
   doc.addPage('a4', 'landscape');
-  doc.setTextColor(...primaryGreen);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text('CATATAN PANEN', 148.5, 16, {align: 'center'});
-  doc.setTextColor(51, 65, 85);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text('Panen pagi hari dengan alat bersih, lalu cuci, tiriskan, timbang, dan catat', 148.5, 22, {
-    align: 'center',
-  });
+  drawLandscapeKopHeader(
+    doc,
+    logos,
+    'CATATAN PANEN',
+    'Panen pagi hari dengan alat bersih, lalu cuci, tiriskan, timbang, dan catat',
+    primaryGreen,
+  );
 
   autoTable(doc, {
-    startY: 27,
+    startY: 26,
     theme: 'grid',
     head: [
       [
@@ -668,30 +846,24 @@ export function exportOfficialJournalPdf(state: GardenState): void {
       h.officer,
     ]),
     headStyles: {fillColor: primaryGreen, textColor: [255, 255, 255], fontSize: 8.5, halign: 'center'},
-    styles: {fontSize: 8.5, cellPadding: 2.5, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
+    styles: {fontSize: 8.5, cellPadding: 2.4, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
   });
   addJournalFooter(doc, pageCounter);
 
-  // Page: Catatan Produk dan Penjualan (mirrors Page 15-16)
+  // Page: Catatan Produk dan Penjualan
   pageCounter += 1;
   doc.addPage('a4', 'landscape');
-  doc.setTextColor(...primaryGreen);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text('CATATAN PRODUK DAN PENJUALAN', 148.5, 16, {align: 'center'});
-  doc.setTextColor(51, 65, 85);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text(
+  drawLandscapeKopHeader(
+    doc,
+    logos,
+    'CATATAN PRODUK DAN PENJUALAN',
     'Diisi Bendahara; hasil penjualan dipakai untuk membeli benih dan keperluan siklus berikutnya',
-    148.5,
-    22,
-    {align: 'center'},
+    primaryGreen,
   );
 
   let runningSaldo = 0;
   autoTable(doc, {
-    startY: 27,
+    startY: 26,
     theme: 'grid',
     head: [
       [
@@ -719,29 +891,23 @@ export function exportOfficialJournalPdf(state: GardenState): void {
       ];
     }),
     headStyles: {fillColor: primaryGreen, textColor: [255, 255, 255], fontSize: 8.5, halign: 'center'},
-    styles: {fontSize: 8.5, cellPadding: 2.5, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
+    styles: {fontSize: 8.5, cellPadding: 2.4, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
   });
   addJournalFooter(doc, pageCounter);
 
-  // Page: Log Unggahan Instagram Mingguan (mirrors Page 17)
+  // Page: Log Unggahan Instagram Mingguan
   pageCounter += 1;
   doc.addPage('a4', 'landscape');
-  doc.setTextColor(...primaryGreen);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text('LOG UNGGAHAN INSTAGRAM MINGGUAN', 148.5, 16, {align: 'center'});
-  doc.setTextColor(51, 65, 85);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text(
+  drawLandscapeKopHeader(
+    doc,
+    logos,
+    'LOG UNGGAHAN INSTAGRAM MINGGUAN',
     'Unggah minimal 1 kali per minggu ke Instagram kelas/IRMA dan tandai akun Instagram sekolah',
-    148.5,
-    22,
-    {align: 'center'},
+    primaryGreen,
   );
 
   autoTable(doc, {
-    startY: 27,
+    startY: 26,
     theme: 'grid',
     head: [
       [
@@ -764,20 +930,23 @@ export function exportOfficialJournalPdf(state: GardenState): void {
       p.instagramUrl || '-',
     ]),
     headStyles: {fillColor: primaryGreen, textColor: [255, 255, 255], fontSize: 8.5, halign: 'center'},
-    styles: {fontSize: 8.5, cellPadding: 2.5, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
+    styles: {fontSize: 8.5, cellPadding: 2.4, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
   });
   addJournalFooter(doc, pageCounter);
 
-  // Page: Refleksi Akhir Siklus (mirrors Page 18)
+  // Page: Refleksi Akhir Siklus
   pageCounter += 1;
   doc.addPage('a4', 'landscape');
-  doc.setTextColor(...primaryGreen);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text('REFLEKSI AKHIR SIKLUS', 148.5, 16, {align: 'center'});
+  drawLandscapeKopHeader(
+    doc,
+    logos,
+    'REFLEKSI AKHIR SIKLUS',
+    `${state.metadata.schoolName} • Evaluasi Nilai Panca Waluya (Cageur, Bageur, Bener, Pinter, Singer) & Nilai Islam`,
+    primaryGreen,
+  );
 
   autoTable(doc, {
-    startY: 22,
+    startY: 26,
     theme: 'grid',
     head: [['Pertanyaan Refleksi', 'Jawaban']],
     body: [
@@ -802,11 +971,17 @@ export function exportOfficialJournalPdf(state: GardenState): void {
       ['Perbaikan untuk siklus berikutnya', state.cycleReflection.perbaikanBerikutnya],
     ],
     headStyles: {fillColor: primaryGreen, textColor: [255, 255, 255], fontSize: 9},
-    styles: {fontSize: 8.5, cellPadding: 3, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
+    styles: {fontSize: 8.3, cellPadding: 2.6, lineColor: [165, 185, 160], textColor: [15, 23, 42]},
     columnStyles: {0: {cellWidth: 95, fontStyle: 'bold'}},
   });
 
-  const endReflY = (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable.finalY + 12;
+  let endReflY = (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable.finalY + 10;
+  if (endReflY + 24 > 195) {
+    addJournalFooter(doc, pageCounter);
+    pageCounter += 1;
+    doc.addPage('a4', 'landscape');
+    endReflY = 30;
+  }
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);

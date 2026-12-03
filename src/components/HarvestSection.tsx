@@ -1,31 +1,27 @@
 import React, {useMemo, useState} from 'react';
-import {FileDown, FileSpreadsheet, Plus, Sprout, Trash2, Wallet} from 'lucide-react';
+import {FileDown, FileSpreadsheet, Plus, Sprout, Trash2} from 'lucide-react';
 import {
-  exportFinancesCsv,
   exportHarvestsCsv,
   exportJournalsCsv,
   exportMonthlyProgressPdf,
 } from '../lib/exports';
-import type {FinanceRecord, GardenState, HarvestRecord} from '../types/garden';
+import type {GardenState, HarvestRecord} from '../types/garden';
 
-interface HarvestFinanceSectionProps {
+interface HarvestSectionProps {
   state: GardenState;
   onAddHarvest: (harvest: HarvestRecord, autoIncomeRupiah?: number) => Promise<void>;
   onDeleteHarvest: (id: string) => Promise<void>;
-  onAddFinance: (fin: FinanceRecord) => Promise<void>;
-  onDeleteFinance: (id: string) => Promise<void>;
+  onOpenFinance: () => void;
 }
 
-export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
+export const HarvestSection: React.FC<HarvestSectionProps> = ({
   state,
   onAddHarvest,
   onDeleteHarvest,
-  onAddFinance,
-  onDeleteFinance,
+  onOpenFinance,
 }) => {
   const [selectedPdfMonth, setSelectedPdfMonth] = useState('2026-11');
 
-  // Harvest form state
   const [hDate, setHDate] = useState(new Date().toISOString().slice(0, 10));
   const [hCycle, setHCycle] = useState(2);
   const [hPlantId, setHPlantId] = useState(state.plants[0]?.id ?? 'plant-selada');
@@ -36,19 +32,10 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
   const [hOfficer, setHOfficer] = useState('Rifqii Nadhir F. N.');
   const [hNotes, setHNotes] = useState('Panen pagi dengan pisau bersih, dicuci & ditiriskan');
   const [hAutoIncome, setHAutoIncome] = useState('65000');
-
-  // Finance form state
-  const [fDate, setFDate] = useState(new Date().toISOString().slice(0, 10));
-  const [fDesc, setFDesc] = useState('');
-  const [fQty, setFQty] = useState('1');
-  const [fUnitPrice, setFUnitPrice] = useState('25000');
-  const [fType, setFType] = useState<'income' | 'expense'>('expense');
-  const [fInitials, setFInitials] = useState('BD');
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const [confirmDeleteHarvestId, setConfirmDeleteHarvestId] = useState<string | null>(null);
   const [deletingHarvestId, setDeletingHarvestId] = useState<string | null>(null);
-  const [confirmDeleteFinanceId, setConfirmDeleteFinanceId] = useState<string | null>(null);
-  const [deletingFinanceId, setDeletingFinanceId] = useState<string | null>(null);
 
   const handleConfirmDeleteHarvest = async (id: string) => {
     setDeletingHarvestId(id);
@@ -57,16 +44,6 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
       setConfirmDeleteHarvestId(null);
     } finally {
       setDeletingHarvestId(null);
-    }
-  };
-
-  const handleConfirmDeleteFinance = async (id: string) => {
-    setDeletingFinanceId(id);
-    try {
-      await onDeleteFinance(id);
-      setConfirmDeleteFinanceId(null);
-    } finally {
-      setDeletingFinanceId(null);
     }
   };
 
@@ -92,18 +69,6 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
     [monthlyStats],
   );
 
-  const ledgerWithBalance = useMemo(() => {
-    let running = 0;
-    return state.finances.map((f) => {
-      running += f.income - f.expense;
-      return {...f, balance: running};
-    });
-  }, [state.finances]);
-
-  const totalIncome = state.finances.reduce((a, f) => a + f.income, 0);
-  const totalExpense = state.finances.reduce((a, f) => a + f.expense, 0);
-  const currentBalance = totalIncome - totalExpense;
-
   const handleHarvestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const plant = state.plants.find((p) => p.id === hPlantId);
@@ -124,37 +89,34 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
     const autoIncome = hUtil === 'Dijual' ? parseInt(hAutoIncome, 10) || 0 : 0;
     await onAddHarvest(harvest, autoIncome);
     setHNotes('');
-  };
-
-  const handleFinanceSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const qty = parseInt(fQty, 10) || 1;
-    const price = parseInt(fUnitPrice, 10) || 0;
-    const total = qty * price;
-    await onAddFinance({
-      id: `f-${Date.now()}`,
-      date: fDate,
-      description: fDesc,
-      quantity: qty,
-      unitPrice: price,
-      income: fType === 'income' ? total : 0,
-      expense: fType === 'expense' ? total : 0,
-      treasurerInitials: fInitials || 'BD',
-    });
-    setFDesc('');
+    setSavedNotice(
+      autoIncome > 0
+        ? `Panen ${harvest.plantName} tercatat & pemasukan Rp ${autoIncome.toLocaleString('id-ID')} otomatis masuk ke Buku Kas.`
+        : `Data panen ${harvest.plantName} berhasil disimpan.`,
+    );
+    setTimeout(() => setSavedNotice(null), 5000);
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
+      <div className="border-b border-slate-200 pb-4">
+        <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+          Hasil Panen & Produktivitas Kebun
+        </h1>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Rekap hasil panen per siklus dan bulan, pencatatan otomatis panen lapangan, serta ekspor PDF/CSV resmi
+        </p>
+      </div>
+
       {/* Export & Monthly PDF Banner */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">
-              Ekspor Laporan Progres Bulanan (PDF) & Analisis Data (CSV)
+              Ekspor Laporan Progres Bulanan (PDF) & Data Panen (CSV)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Unduh laporan resmi siap paraf Pembina atau ekspor tabel mentah untuk analisis lanjutan
+              Unduh laporan resmi siap paraf Pembina atau ekspor tabel mentah jurnal dan panen
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -162,7 +124,7 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
               value={selectedPdfMonth}
               onChange={(e) => setSelectedPdfMonth(e.target.value)}
               aria-label="Pilih bulan laporan PDF"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-700 min-h-[40px]"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-700 min-h-[40px]"
             >
               <option value="2026-09">2026-09 (Sep)</option>
               <option value="2026-10">2026-10 (Okt)</option>
@@ -172,7 +134,7 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
             <button
               type="button"
               onClick={() => exportMonthlyProgressPdf(state, selectedPdfMonth)}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap min-h-[40px]"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap min-h-[40px]"
             >
               <FileDown className="w-4 h-4" aria-hidden="true" />
               Unduh PDF Bulanan
@@ -180,7 +142,7 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
             <button
               type="button"
               onClick={() => exportJournalsCsv(state)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
               CSV Jurnal
@@ -188,18 +150,10 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
             <button
               type="button"
               onClick={() => exportHarvestsCsv(state)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
               CSV Panen
-            </button>
-            <button
-              type="button"
-              onClick={() => exportFinancesCsv(state)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-              CSV Kas
             </button>
           </div>
         </div>
@@ -207,7 +161,7 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
 
       {/* Monthly Harvest Productivity Chart & Form */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="lg:col-span-7 rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
               <Sprout className="w-5 h-5 text-emerald-700" aria-hidden="true" />
@@ -240,7 +194,62 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
             })}
           </div>
 
-          <div className="mt-6 pt-4 border-t border-slate-100 overflow-x-auto">
+          {/* Mobile Card View for Harvests */}
+          <div className="mt-6 pt-4 border-t border-slate-100 md:hidden divide-y divide-slate-100">
+            {state.harvests.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                Belum ada data panen tercatat. Gunakan formulir di bawah untuk mencatat panen baru.
+              </div>
+            ) : (
+              state.harvests.map((h) => (
+                <div key={h.id} className="py-3.5 space-y-1.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-semibold text-slate-900">{h.plantName}</div>
+                      <div className="text-xs font-mono tabular-nums text-slate-500">
+                        {h.date} · {h.quantityPlants} tanam · {h.weightGrams.toLocaleString('id-ID')} g
+                      </div>
+                    </div>
+                    {confirmDeleteHarvestId === h.id ? (
+                      <div className="inline-flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={deletingHarvestId === h.id}
+                          onClick={() => void handleConfirmDeleteHarvest(h.id)}
+                          className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                        >
+                          {deletingHarvestId === h.id ? '...' : 'Yakin'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteHarvestId(null)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteHarvestId(h.id)}
+                        aria-label={`Hapus data panen ${h.plantName} tanggal ${h.date}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Hapus
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    {h.quality} · {h.utilization} · Petugas: {h.officer}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Table View for Harvests */}
+          <div className="mt-6 pt-4 border-t border-slate-100 hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
@@ -315,7 +324,7 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
         {/* Automatic Harvest Logging Form */}
         <form
           onSubmit={handleHarvestSubmit}
-          className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
+          className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-4"
         >
           <div className="border-b border-slate-100 pb-3">
             <h3 className="text-base font-semibold text-slate-900">
@@ -325,6 +334,19 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
               Panen pagi hari dengan alat bersih, cuci, tiriskan, timbang dalam gram, lalu catat
             </p>
           </div>
+
+          {savedNotice && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900 flex items-center justify-between gap-2">
+              <span>{savedNotice}</span>
+              <button
+                type="button"
+                onClick={onOpenFinance}
+                className="font-semibold underline whitespace-nowrap shrink-0"
+              >
+                Buka Kas →
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <label className="text-xs font-medium text-slate-700">
@@ -418,16 +440,28 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
           </div>
 
           {hUtil === 'Dijual' && (
-            <label className="block text-xs font-medium text-emerald-900">
-              Total Hasil Penjualan Otomatis ke Kas Bendahara (Rp)
-              <input
-                type="number"
-                min={0}
-                value={hAutoIncome}
-                onChange={(e) => setHAutoIncome(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-sm font-mono"
-              />
-            </label>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-emerald-900">
+                Total Hasil Penjualan Otomatis ke Kas Bendahara (Rp)
+                <input
+                  type="number"
+                  min={0}
+                  value={hAutoIncome}
+                  onChange={(e) => setHAutoIncome(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-sm font-mono"
+                />
+              </label>
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>Otomatis dicatat di tab Kas Bendahara</span>
+                <button
+                  type="button"
+                  onClick={onOpenFinance}
+                  className="font-medium text-emerald-800 hover:underline"
+                >
+                  Lihat Buku Kas →
+                </button>
+              </div>
+            </div>
           )}
 
           <label className="block text-xs font-medium text-slate-700">
@@ -453,182 +487,12 @@ export const HarvestFinanceSection: React.FC<HarvestFinanceSectionProps> = ({
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-900"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-900 min-h-[44px]"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             Simpan Hasil Panen
           </button>
         </form>
-      </section>
-
-      {/* Finance Ledger */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-4">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-              <Wallet className="w-5 h-5 text-emerald-700" aria-hidden="true" />
-              Catatan Produk & Penjualan (Bendahara IRMA)
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Hasil penjualan dipakai untuk membeli benih dan keperluan siklus tanam berikutnya
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
-            <span className="text-emerald-800 font-semibold">
-              Masuk: Rp {totalIncome.toLocaleString('id-ID')}
-            </span>
-            <span className="text-amber-700 font-semibold">
-              Keluar: Rp {totalExpense.toLocaleString('id-ID')}
-            </span>
-            <span className="text-slate-900 font-bold">
-              Saldo: Rp {currentBalance.toLocaleString('id-ID')}
-            </span>
-          </div>
-        </div>
-
-        <form onSubmit={handleFinanceSubmit} className="mt-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-          <label className="sm:col-span-2 text-xs text-slate-600">
-            Tanggal
-            <input
-              type="date"
-              required
-              value={fDate}
-              onChange={(e) => setFDate(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-            />
-          </label>
-          <label className="sm:col-span-4 text-xs text-slate-600">
-            Uraian Produk / Pembelian
-            <input
-              type="text"
-              required
-              placeholder="Contoh: Pembelian benih selada"
-              value={fDesc}
-              onChange={(e) => setFDesc(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-            />
-          </label>
-          <label className="sm:col-span-1 text-xs text-slate-600">
-            Jml
-            <input
-              type="number"
-              min={1}
-              required
-              value={fQty}
-              onChange={(e) => setFQty(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-xs font-mono"
-            />
-          </label>
-          <label className="sm:col-span-2 text-xs text-slate-600">
-            Harga Satuan (Rp)
-            <input
-              type="number"
-              min={0}
-              required
-              value={fUnitPrice}
-              onChange={(e) => setFUnitPrice(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono"
-            />
-          </label>
-          <label className="sm:col-span-2 text-xs text-slate-600">
-            Jenis Kas
-            <select
-              value={fType}
-              onChange={(e) => setFType(e.target.value as 'income' | 'expense')}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white"
-            >
-              <option value="income">Pemasukan</option>
-              <option value="expense">Pengeluaran</option>
-            </select>
-          </label>
-          <button
-            type="submit"
-            className="sm:col-span-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 min-h-[34px]"
-          >
-            Catat
-          </button>
-        </form>
-
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs text-slate-500">
-                <th className="py-2.5 pr-3 font-semibold">Tanggal</th>
-                <th className="py-2.5 pr-3 font-semibold">Uraian</th>
-                <th className="py-2.5 pr-3 font-semibold text-right">Jml</th>
-                <th className="py-2.5 pr-3 font-semibold text-right">Pemasukan</th>
-                <th className="py-2.5 pr-3 font-semibold text-right">Pengeluaran</th>
-                <th className="py-2.5 pr-3 font-semibold text-right">Saldo (Rp)</th>
-                <th className="py-2.5 pr-3 font-semibold text-right">Paraf</th>
-                <th className="py-2.5 font-semibold text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {ledgerWithBalance.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-6 text-center text-xs text-slate-500">
-                    Belum ada transaksi kas tercatat. Gunakan formulir di atas untuk mencatat pemasukan atau pengeluaran kas.
-                  </td>
-                </tr>
-              ) : (
-                ledgerWithBalance.map((f) => (
-                  <tr key={f.id}>
-                    <td className="py-2.5 pr-3 font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
-                      {f.date}
-                    </td>
-                    <td className="py-2.5 pr-3 text-slate-900">{f.description}</td>
-                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-slate-600">
-                      {f.quantity}
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-emerald-800">
-                      {f.income > 0 ? `+${f.income.toLocaleString('id-ID')}` : '-'}
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-amber-700">
-                      {f.expense > 0 ? `-${f.expense.toLocaleString('id-ID')}` : '-'}
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums font-semibold text-slate-900">
-                      {f.balance.toLocaleString('id-ID')}
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono text-xs text-slate-500">
-                      {f.treasurerInitials}
-                    </td>
-                    <td className="py-2.5 text-right">
-                      {confirmDeleteFinanceId === f.id ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={deletingFinanceId === f.id}
-                            onClick={() => void handleConfirmDeleteFinance(f.id)}
-                            className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
-                          >
-                            {deletingFinanceId === f.id ? '...' : 'Yakin'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteFinanceId(null)}
-                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteFinanceId(f.id)}
-                          aria-label={`Hapus transaksi kas ${f.description}`}
-                          className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
-                        >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          Hapus
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
       </section>
     </div>
   );

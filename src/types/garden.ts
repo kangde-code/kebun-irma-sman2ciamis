@@ -84,6 +84,7 @@ export interface DailyJournalEntry {
   condition: string;
   issueAndAction: string;
   documented: boolean;
+  photoId?: string;
   supervisorInitials: string;
   recorderName?: string;
   createdAt: string;
@@ -220,6 +221,7 @@ export interface SyncMutation {
   action:
     | 'ADD_JOURNAL'
     | 'DELETE_JOURNAL'
+    | 'TOGGLE_JOURNAL_PARAF'
     | 'TOGGLE_REMINDER'
     | 'ADD_HARVEST'
     | 'DELETE_HARVEST'
@@ -227,6 +229,7 @@ export interface SyncMutation {
     | 'DELETE_FINANCE'
     | 'ADD_PHOTO'
     | 'DELETE_PHOTO'
+    | 'TOGGLE_PHOTO_VERIFY'
     | 'ADD_PLANT'
     | 'LOG_WEEKLY_REPORT'
     | 'DELETE_WEEKLY_REPORT'

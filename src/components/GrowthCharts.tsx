@@ -78,7 +78,7 @@ export const GrowthCharts: React.FC<GrowthChartsProps> = ({journals, plants}) =>
   const activePoint = hoveredIdx !== null ? chartData[hoveredIdx] : chartData[chartData.length - 1];
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
@@ -89,11 +89,11 @@ export const GrowthCharts: React.FC<GrowthChartsProps> = ({journals, plants}) =>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar max-w-full">
           <button
             type="button"
             onClick={() => setSelectedPlantId('ALL')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
               selectedPlantId === 'ALL'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -106,7 +106,7 @@ export const GrowthCharts: React.FC<GrowthChartsProps> = ({journals, plants}) =>
               key={plant.id}
               type="button"
               onClick={() => setSelectedPlantId(plant.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 selectedPlantId === plant.id
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -124,10 +124,10 @@ export const GrowthCharts: React.FC<GrowthChartsProps> = ({journals, plants}) =>
         </div>
       ) : (
         <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-8 overflow-x-auto">
+          <div className="lg:col-span-8">
             <svg
               viewBox={`0 0 ${width} ${height}`}
-              className="w-full min-w-[460px] h-auto select-none"
+              className="w-full h-auto select-none"
               role="img"
               aria-label="Grafik pertumbuhan tinggi tanaman dan jumlah daun"
             >

@@ -19,7 +19,9 @@ interface OverviewSectionProps {
   pendingCount: number;
   onToggleReminder: (id: string) => Promise<void>;
   onOpenQuickLog: () => void;
-  onNavigateTab: (tab: 'journal' | 'harvest' | 'gallery' | 'report' | 'map') => void;
+  onNavigateTab: (
+    tab: 'journal' | 'schedule' | 'harvest' | 'finance' | 'gallery' | 'report' | 'map',
+  ) => void;
   onOpenPassport: (plant: PlantProfile) => void;
   onAddPlant: (plant: PlantProfile) => Promise<void>;
 }
@@ -48,24 +50,42 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   const completedReminders = state.careReminders.filter((r) => r.completedToday).length;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       {/* Hero Split */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 rounded-2xl overflow-hidden border border-slate-200 bg-white flex flex-col justify-between">
-          <div className="aspect-[16/9] bg-emerald-950 overflow-hidden">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
+        <div className="lg:col-span-7 rounded-2xl overflow-hidden border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between">
+          <div className="aspect-[16/10] sm:aspect-[16/9] bg-emerald-950 overflow-hidden">
             <img
               src="/assets/aistudio/Kebun_IRMA__Menanam_Selada__Menuai_Manfaat_8495c91c.png"
               alt="Pengurus dan Pembina Kebun IRMA SMA Negeri 2 Ciamis di depan bedengan Selada — Menanam Selada, Menuai Manfaat"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-center"
+              className="w-full h-full object-cover object-[center_30%]"
             />
           </div>
-          <div className="p-6 sm:p-7 flex flex-col justify-between flex-1">
+          <div className="p-5 sm:p-7 flex flex-col justify-between flex-1">
             <div>
-              <div className="text-xs text-emerald-800 font-medium">
-                Aksi Ekologi {state.metadata.clubName} · {state.metadata.schoolName} · {state.metadata.academicYear}
+              <div className="flex flex-wrap items-center gap-3 mb-3 pb-3 border-b border-slate-100">
+                <div className="inline-flex items-center gap-2.5 rounded-xl bg-white border border-slate-200/90 px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  <img
+                    src="/assets/aistudio/images__1__848b234c.jpg"
+                    alt="Logo SMA Negeri 2 Ciamis"
+                    className="h-10 w-auto object-contain"
+                  />
+                  <span className="h-7 w-px bg-slate-200" aria-hidden="true" />
+                  <img
+                    src="/assets/aistudio/logo_irma_nurul_ihsan_72c5b009.png"
+                    alt="Logo IRMA Nurul Ihsan"
+                    className="h-10 w-auto object-contain"
+                  />
+                </div>
+                <div className="text-xs leading-snug">
+                  <div className="font-semibold text-slate-800">{state.metadata.schoolName}</div>
+                  <div className="text-emerald-800 font-medium">
+                    Aksi Ekologi {state.metadata.clubName} · {state.metadata.academicYear}
+                  </div>
+                </div>
               </div>
-              <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
                 Menanam Selada, Menuai Manfaat
               </h1>
               <p className="mt-2 text-sm text-slate-600 max-w-xl leading-relaxed">
@@ -76,7 +96,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               <button
                 type="button"
                 onClick={onOpenQuickLog}
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
               >
                 Catat Jurnal Sore
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -84,7 +104,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab('map')}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
               >
                 Peta Lokasi Kebun
               </button>
@@ -93,7 +113,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
         </div>
 
         {/* Today's Picket & Daily Water/Fertilizer Check-in */}
-        <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 flex flex-col justify-between">
+        <div className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -149,7 +169,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             <span>Ingat membaca basmalah sebelum merawat kebun.</span>
             <button
               type="button"
-              onClick={() => onNavigateTab('journal')}
+              onClick={() => onNavigateTab('schedule')}
               className="text-emerald-800 font-medium hover:underline whitespace-nowrap shrink-0"
             >
               Atur Pengingat →
@@ -159,10 +179,10 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
       </section>
 
       {/* 4-Column KPI Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 sm:p-5">
           <div className="text-xs text-slate-500">Tinggi Rata-rata Sampel</div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+          <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900">
             {latestAvgHeight} cm
           </div>
           <div className="mt-1 text-xs text-emerald-700 font-mono tabular-nums">
@@ -170,29 +190,36 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 sm:p-5">
           <div className="text-xs text-slate-500">Total Akumulasi Panen</div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+          <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900">
             {(totalHarvestGrams / 1000).toFixed(2)} kg
           </div>
           <div className="mt-1 text-xs text-slate-600 font-mono tabular-nums">
-            {state.harvests.length} kali panen · {totalHarvestGrams.toLocaleString('id-ID')} gram
+            {state.harvests.length} kali panen · {totalHarvestGrams.toLocaleString('id-ID')} g
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 sm:p-5">
           <div className="text-xs text-slate-500">Saldo Kas Kebun IRMA</div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+          <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 break-words">
             Rp {totalBalance.toLocaleString('id-ID')}
           </div>
-          <div className="mt-1 text-xs text-slate-600">
-            Dikelola Bendahara untuk benih siklus berikutnya
+          <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-600">
+            <span>Dikelola Bendahara</span>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('finance')}
+              className="text-emerald-800 font-medium hover:underline whitespace-nowrap shrink-0"
+            >
+              Buku Kas →
+            </button>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 sm:p-5">
           <div className="text-xs text-slate-500">Varietas Aktif di Lahan</div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+          <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900">
             {state.plants.length} jenis
           </div>
           <div className="mt-1 text-xs text-slate-600">
@@ -212,7 +239,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
       <GrowthCharts journals={state.journals} plants={state.plants} />
 
       {/* Active Alerts & Reminders */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-emerald-700" aria-hidden="true" />
@@ -222,7 +249,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => onNavigateTab('journal')}
+            onClick={() => onNavigateTab('schedule')}
             className="text-xs font-medium text-emerald-800 hover:underline self-start sm:self-auto"
           >
             Kelola Notifikasi & Jadwal Piket →
