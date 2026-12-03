@@ -9,21 +9,31 @@ import {
   ChevronRight,
   Circle,
   Copy,
+  Download,
   Droplets,
+  Smartphone,
   Sprout,
   Users,
 } from 'lucide-react';
 import {
+  downloadPicketAlarmIcs,
   getIndonesianDayName,
   requestNotificationPermission,
   sendGardenNotification,
 } from '../lib/notifications';
+import type {RolePermissions} from '../lib/rbac';
 import type {GardenState, NotificationSettings, PicketDay} from '../types/garden';
+import {StyledSelect} from './ui/StyledSelect';
 
 interface ScheduleSectionProps {
   state: GardenState;
+  permissions: RolePermissions;
   onToggleReminder: (id: string) => Promise<void>;
   onUpdateNotifSettings: (settings: NotificationSettings) => Promise<void>;
+  mobileNotifEnabled?: boolean;
+  mobileNotifPermission?: NotificationPermission;
+  onToggleMobileNotif?: () => Promise<{enabled: boolean; message: string}>;
+  onSendTestMobileNotif?: () => Promise<boolean>;
 }
 
 const MONTH_NAMES_ID = [
@@ -68,8 +78,12 @@ function splitNameAndClass(memberLabel: string): {name: string; className: strin
 
 export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
   state,
+  permissions,
   onToggleReminder,
   onUpdateNotifSettings,
+  mobileNotifEnabled = false,
+  onToggleMobileNotif,
+  onSendTestMobileNotif,
 }) => {
   const todayDate = useMemo(() => new Date(), []);
   const todayIso = useMemo(() => toLocalIsoDate(todayDate), [todayDate]);
@@ -241,22 +255,36 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
   };
 
   const handleEnablePush = async () => {
+    if (onToggleMobileNotif) {
+      const res = await onToggleMobileNotif();
+      if (res.enabled && permissions.canEditScheduleSettings && !settings.pushEnabled) {
+        const updated = {...settings, pushEnabled: true};
+        setSettings(updated);
+        await onUpdateNotifSettings(updated);
+      }
+      setNotifFeedback(res.message);
+      setTimeout(() => setNotifFeedback(null), 5500);
+      return;
+    }
+
     const perm = await requestNotificationPermission();
     if (perm === 'granted') {
-      const updated = {...settings, pushEnabled: true};
-      setSettings(updated);
-      await onUpdateNotifSettings(updated);
+      if (permissions.canEditScheduleSettings) {
+        const updated = {...settings, pushEnabled: true};
+        setSettings(updated);
+        await onUpdateNotifSettings(updated);
+      }
       await sendGardenNotification(
         'Pengingat Kebun IRMA Aktif',
         'Notifikasi harian penyiraman, jadwal pemupukan, dan pembaruan kesehatan tanaman mingguan aktif.',
       );
-      setNotifFeedback('Notifikasi push browser aktif dan uji pengingat telah dikirim.');
+      setNotifFeedback('Notifikasi pengingat perangkat aktif dan uji pengingat telah dikirim.');
     } else {
       setNotifFeedback(
-        'Izin notifikasi ditolak browser. Pengingat tetap tampil otomatis di Pusat Pengingat aplikasi.',
+        'Izin notifikasi ditolak browser. Unduh Alarm Kalender (.ics) agar HP tetap berbunyi sesuai jadwal.',
       );
     }
-    setTimeout(() => setNotifFeedback(null), 5000);
+    setTimeout(() => setNotifFeedback(null), 5500);
   };
 
   const handleTestWeeklyHealthPush = async () => {
@@ -268,16 +296,28 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
       ? `Pembaruan Mingguan (${latest.date}): Rata-rata tinggi ${avg} cm, ${latest.leafCount} daun. Kondisi: ${latest.condition}.`
       : 'Belum ada data pertumbuhan minggu ini.';
 
-    const sent = await sendGardenNotification('Laporan Kesehatan Tanaman IRMA', body, 'weekly-health');
-    const updated = {...settings, lastHealthPushSentAt: new Date().toISOString()};
-    setSettings(updated);
-    await onUpdateNotifSettings(updated);
+    const sent = onSendTestMobileNotif
+      ? await onSendTestMobileNotif()
+      : await sendGardenNotification('Laporan Kesehatan Tanaman IRMA', body, 'weekly-health');
+    if (permissions.canEditScheduleSettings) {
+      const updated = {...settings, lastHealthPushSentAt: new Date().toISOString()};
+      setSettings(updated);
+      await onUpdateNotifSettings(updated);
+    }
     setNotifFeedback(
       sent
-        ? `Push kesehatan mingguan terkirim: "${body}"`
-        : `Simulasi pengingat mingguan tercatat: "${body}"`,
+        ? `Uji notifikasi berhasil dikirim ke perangkat: "${body}"`
+        : 'Pengingat tercatat di aplikasi. Pastikan izin notifikasi APK/browser aktif atau unduh Alarm Kalender (.ics).',
     );
     setTimeout(() => setNotifFeedback(null), 6000);
+  };
+
+  const handleDownloadIcs = () => {
+    downloadPicketAlarmIcs(state);
+    setNotifFeedback(
+      'File jadwal alarm (.ics) berhasil diunduh. Buka file tersebut di HP/Android untuk mengaktifkan alarm kalender otomatis.',
+    );
+    setTimeout(() => setNotifFeedback(null), 5500);
   };
 
   const handleSaveScheduleConfig = async (e: React.FormEvent) => {
@@ -675,16 +715,30 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
             <button
               type="button"
               onClick={handleEnablePush}
-              className="rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap min-h-[38px]"
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap min-h-[38px] cursor-pointer transition-colors ${
+                mobileNotifEnabled
+                  ? 'border border-emerald-700 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                  : 'bg-emerald-800 text-white hover:bg-emerald-900'
+              }`}
             >
-              Aktifkan Push Browser
+              <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+              {mobileNotifEnabled ? 'Pengingat APK / HP Aktif' : 'Aktifkan Pengingat APK / HP'}
             </button>
             <button
               type="button"
               onClick={handleTestWeeklyHealthPush}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[38px]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[38px] cursor-pointer"
             >
-              Kirim Push Kesehatan Mingguan
+              <BellRing className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+              Uji Notifikasi
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadIcs}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs font-medium text-emerald-900 hover:bg-emerald-100 whitespace-nowrap min-h-[38px] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+              Alarm Kalender (.ics)
             </button>
           </div>
         </div>
@@ -697,13 +751,9 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 
         <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 divide-y divide-slate-100">
-            {state.careReminders.map((rem) => (
-              <div key={rem.id} className="py-3 flex items-center justify-between gap-4">
-                <button
-                  type="button"
-                  onClick={() => onToggleReminder(rem.id)}
-                  className="flex items-start gap-3 text-left flex-1 min-w-0 min-h-[44px]"
-                >
+            {state.careReminders.map((rem) => {
+              const taskInfo = (
+                <>
                   {rem.completedToday ? (
                     <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                   ) : (
@@ -721,16 +771,34 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                       {rem.plotName} · {rem.dueTime} WIB · {rem.frequencyLabel}
                     </div>
                   </div>
-                </button>
-                <span
-                  className={`text-xs font-medium whitespace-nowrap ${
-                    rem.completedToday ? 'text-emerald-700' : 'text-amber-700'
-                  }`}
-                >
-                  {rem.completedToday ? 'Selesai' : 'Menunggu'}
-                </span>
-              </div>
-            ))}
+                </>
+              );
+
+              return (
+                <div key={rem.id} className="py-3 flex items-center justify-between gap-4">
+                  {permissions.canToggleReminder ? (
+                    <button
+                      type="button"
+                      onClick={() => onToggleReminder(rem.id)}
+                      className="flex items-start gap-3 text-left flex-1 min-w-0 min-h-[44px]"
+                    >
+                      {taskInfo}
+                    </button>
+                  ) : (
+                    <div className="flex items-start gap-3 text-left flex-1 min-w-0 min-h-[44px]">
+                      {taskInfo}
+                    </div>
+                  )}
+                  <span
+                    className={`text-xs font-medium whitespace-nowrap ${
+                      rem.completedToday ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {rem.completedToday ? 'Selesai' : 'Menunggu'}
+                  </span>
+                </div>
+              );
+            })}
           </div>
 
           <form
@@ -746,18 +814,20 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                 Siram Pagi
                 <input
                   type="time"
+                  disabled={!permissions.canEditScheduleSettings}
                   value={settings.morningWateringTime}
                   onChange={(e) => setSettings({...settings, morningWateringTime: e.target.value})}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-mono min-h-[40px]"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-mono min-h-[40px] disabled:bg-slate-50 disabled:text-slate-500"
                 />
               </label>
               <label className="text-xs text-slate-600">
                 Siram Sore
                 <input
                   type="time"
+                  disabled={!permissions.canEditScheduleSettings}
                   value={settings.eveningWateringTime}
                   onChange={(e) => setSettings({...settings, eveningWateringTime: e.target.value})}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-mono min-h-[40px]"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-mono min-h-[40px] disabled:bg-slate-50 disabled:text-slate-500"
                 />
               </label>
             </div>
@@ -768,36 +838,45 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                   type="number"
                   min={1}
                   max={30}
+                  disabled={!permissions.canEditScheduleSettings}
                   value={settings.fertilizerIntervalDays}
                   onChange={(e) =>
                     setSettings({...settings, fertilizerIntervalDays: Number(e.target.value) || 7})
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-mono min-h-[40px]"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-mono min-h-[40px] disabled:bg-slate-50 disabled:text-slate-500"
                 />
               </label>
               <label className="text-xs text-slate-600">
                 Hari Push Kesehatan
-                <select
+                <StyledSelect
+                  compact
+                  wrapperClassName="mt-1"
+                  disabled={!permissions.canEditScheduleSettings}
                   value={settings.weeklyHealthPushDay}
                   onChange={(e) =>
                     setSettings({...settings, weeklyHealthPushDay: e.target.value as PicketDay})
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white min-h-[40px]"
                 >
                   {['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'].map((d) => (
                     <option key={d} value={d}>
                       {d}
                     </option>
                   ))}
-                </select>
+                </StyledSelect>
               </label>
             </div>
-            <button
-              type="submit"
-              className="w-full rounded-xl border border-emerald-700 bg-emerald-50 py-2.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 transition-colors min-h-[40px]"
-            >
-              Simpan Pengaturan Notifikasi
-            </button>
+            {permissions.canEditScheduleSettings ? (
+              <button
+                type="submit"
+                className="w-full rounded-xl border border-emerald-700 bg-emerald-50 py-2.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 transition-colors min-h-[40px]"
+              >
+                Simpan Pengaturan Notifikasi
+              </button>
+            ) : (
+              <p className="text-[11px] text-slate-500 pt-1">
+                Pengaturan aturan jadwal pengingat dikelola oleh Pembina atau Admin.
+              </p>
+            )}
           </form>
         </div>
       </section>

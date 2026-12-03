@@ -61,6 +61,65 @@ export interface PicketScheduleItem {
   fertilizingNote?: string;
 }
 
+export type UserRole = 'admin' | 'pembina' | 'wakasek' | 'kepsek' | 'siswa';
+
+export type GardenGroup =
+  | 'Kelompok Senin'
+  | 'Kelompok Selasa'
+  | 'Kelompok Rabu'
+  | 'Kelompok Kamis'
+  | 'Kelompok Jumat';
+
+export interface UserRoleRecord {
+  uid: string;
+  displayName: string;
+  role: UserRole;
+  jabatan?: string;
+  groupId?: string;
+  assignedByUid: string;
+  createdAt?: string;
+  updatedAt: string;
+}
+
+export interface RoleInviteRecord {
+  email: string;
+  displayName: string;
+  role: UserRole;
+  jabatan?: string;
+  groupId?: string;
+  assignedByUid: string;
+  createdAt?: string;
+  updatedAt: string;
+}
+
+export type AuthMode = 'google' | 'password';
+
+export interface LocalAuthUser {
+  uid: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  jabatan?: string;
+  groupId?: string;
+}
+
+export interface LocalAccountSummary {
+  username: string;
+  displayName: string;
+  role: UserRole;
+  jabatan?: string;
+  groupId?: string;
+  source: 'local' | 'env';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AuthStatus {
+  hasAccountsConfigured: boolean;
+  configuredUsernames: string[];
+  envConfiguredRoles: UserRole[];
+}
+
 export interface DailyJournalEntry {
   id: string;
   date: string;
@@ -87,6 +146,8 @@ export interface DailyJournalEntry {
   photoId?: string;
   supervisorInitials: string;
   recorderName?: string;
+  groupId?: string;
+  authorUid?: string;
   createdAt: string;
 }
 
@@ -116,6 +177,8 @@ export interface HarvestRecord {
   utilization: 'Dijual' | 'Dibagikan' | 'Diolah';
   officer: string;
   notes: string;
+  groupId?: string;
+  authorUid?: string;
 }
 
 export interface FinanceRecord {
@@ -127,6 +190,7 @@ export interface FinanceRecord {
   income: number;
   expense: number;
   treasurerInitials: string;
+  authorUid?: string;
 }
 
 export interface PhotoDocRecord {
@@ -140,6 +204,8 @@ export interface PhotoDocRecord {
   imageUrl: string;
   instagramUrl: string;
   verifiedByAdvisor: boolean;
+  groupId?: string;
+  authorUid?: string;
 }
 
 export interface WeeklyReportLog {
@@ -152,6 +218,8 @@ export interface WeeklyReportLog {
   summaryText: string;
   sentVia: string;
   sentAt: string;
+  groupId?: string;
+  authorUid?: string;
 }
 
 export interface CycleReflection {
@@ -216,10 +284,60 @@ export interface GardenState {
   updatedAt: string;
 }
 
+export type SupervisorNoteType = 'monitoring' | 'evaluasi';
+
+export interface SupervisorNote {
+  id: string;
+  noteType: SupervisorNoteType;
+  authorUid: string;
+  authorName: string;
+  authorRole: 'wakasek' | 'kepsek';
+  targetArea: string;
+  content: string;
+  createdAt: string;
+}
+
+export type AuditLogCategory =
+  | 'auth'
+  | 'rbac'
+  | 'operational'
+  | 'supervision'
+  | 'system_recovery';
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  actorUid: string;
+  actorUsername?: string;
+  actorName: string;
+  actorRole: UserRole;
+  action: string;
+  category: AuditLogCategory;
+  target: string;
+  summary: string;
+  emergency?: boolean;
+}
+
+export interface StudentGroupDirectoryEntry {
+  key: string;
+  username?: string;
+  displayName: string;
+  jabatan?: string;
+  groupId: string;
+  picketDay?: PicketDay;
+  source: 'local' | 'google' | 'roster';
+  accountActive?: boolean;
+  totalJournals?: number;
+  todayLogged?: boolean;
+  todayParafed?: boolean;
+  lastJournalDate?: string;
+}
+
 export interface SyncMutation {
   id: string;
   action:
     | 'ADD_JOURNAL'
+    | 'UPDATE_JOURNAL'
     | 'DELETE_JOURNAL'
     | 'TOGGLE_JOURNAL_PARAF'
     | 'TOGGLE_REMINDER'

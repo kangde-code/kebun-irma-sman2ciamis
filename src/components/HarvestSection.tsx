@@ -1,14 +1,17 @@
 import React, {useMemo, useState} from 'react';
 import {FileDown, FileSpreadsheet, Plus, Sprout, Trash2} from 'lucide-react';
 import {
-  exportHarvestsCsv,
-  exportJournalsCsv,
+  exportHarvestsExcel,
+  exportJournalsExcel,
   exportMonthlyProgressPdf,
 } from '../lib/exports';
+import type {RolePermissions} from '../lib/rbac';
 import type {GardenState, HarvestRecord} from '../types/garden';
+import {StyledSelect} from './ui/StyledSelect';
 
 interface HarvestSectionProps {
   state: GardenState;
+  permissions: RolePermissions;
   onAddHarvest: (harvest: HarvestRecord, autoIncomeRupiah?: number) => Promise<void>;
   onDeleteHarvest: (id: string) => Promise<void>;
   onOpenFinance: () => void;
@@ -16,11 +19,21 @@ interface HarvestSectionProps {
 
 export const HarvestSection: React.FC<HarvestSectionProps> = ({
   state,
+  permissions,
   onAddHarvest,
   onDeleteHarvest,
   onOpenFinance,
 }) => {
-  const [selectedPdfMonth, setSelectedPdfMonth] = useState('2026-11');
+  const [selectedPdfMonth, setSelectedPdfMonth] = useState('ALL');
+  const monthOptions = useMemo(() => {
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const set = new Set<string>([
+      currentMonth,
+      ...state.harvests.map((h) => h.monthKey).filter(Boolean),
+      ...state.journals.map((j) => j.date.slice(0, 7)).filter(Boolean),
+    ]);
+    return Array.from(set).sort().reverse();
+  }, [state.harvests, state.journals]);
 
   const [hDate, setHDate] = useState(new Date().toISOString().slice(0, 10));
   const [hCycle, setHCycle] = useState(2);
@@ -104,64 +117,74 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
           Hasil Panen & Produktivitas Kebun
         </h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Rekap hasil panen per siklus dan bulan, pencatatan otomatis panen lapangan, serta ekspor PDF/CSV resmi
+          Rekap hasil panen per siklus dan bulan, pencatatan otomatis panen lapangan, serta ekspor PDF/Excel (.xlsx) resmi
         </p>
       </div>
 
       {/* Export & Monthly PDF Banner */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">
-              Ekspor Laporan Progres Bulanan (PDF) & Data Panen (CSV)
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Unduh laporan resmi siap paraf Pembina atau ekspor tabel mentah jurnal dan panen
-            </p>
+      {permissions.canExportReports && (
+        <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">
+                Ekspor Laporan Progres Bulanan (PDF) &amp; Data Panen (Excel .xlsx)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Unduh laporan resmi siap paraf Pembina atau ekspor tabel jurnal dan panen dalam format Excel (.xlsx)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <StyledSelect
+                compact
+                wrapperClassName="min-w-[140px]"
+                value={selectedPdfMonth}
+                onChange={(e) => setSelectedPdfMonth(e.target.value)}
+                aria-label="Pilih bulan laporan PDF"
+                className="font-mono"
+              >
+                <option value="ALL">Semua Periode</option>
+                {monthOptions.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </StyledSelect>
+              <button
+                type="button"
+                onClick={() => exportMonthlyProgressPdf(state, selectedPdfMonth)}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap min-h-[40px]"
+              >
+                <FileDown className="w-4 h-4" aria-hidden="true" />
+                Unduh PDF Bulanan
+              </button>
+              <button
+                type="button"
+                onClick={() => exportJournalsExcel(state)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                Excel Jurnal
+              </button>
+              <button
+                type="button"
+                onClick={() => exportHarvestsExcel(state)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                Excel Panen
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={selectedPdfMonth}
-              onChange={(e) => setSelectedPdfMonth(e.target.value)}
-              aria-label="Pilih bulan laporan PDF"
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-700 min-h-[40px]"
-            >
-              <option value="2026-09">2026-09 (Sep)</option>
-              <option value="2026-10">2026-10 (Okt)</option>
-              <option value="2026-11">2026-11 (Nov)</option>
-              <option value="ALL">Semua Periode</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => exportMonthlyProgressPdf(state, selectedPdfMonth)}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap min-h-[40px]"
-            >
-              <FileDown className="w-4 h-4" aria-hidden="true" />
-              Unduh PDF Bulanan
-            </button>
-            <button
-              type="button"
-              onClick={() => exportJournalsCsv(state)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-              CSV Jurnal
-            </button>
-            <button
-              type="button"
-              onClick={() => exportHarvestsCsv(state)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-              CSV Panen
-            </button>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Monthly Harvest Productivity Chart & Form */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
+        <div
+          className={`${
+            permissions.canCreateHarvest ? 'lg:col-span-7' : 'lg:col-span-12'
+          } rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6`}
+        >
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
               <Sprout className="w-5 h-5 text-emerald-700" aria-hidden="true" />
@@ -210,35 +233,36 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
                         {h.date} · {h.quantityPlants} tanam · {h.weightGrams.toLocaleString('id-ID')} g
                       </div>
                     </div>
-                    {confirmDeleteHarvestId === h.id ? (
-                      <div className="inline-flex items-center gap-1.5 shrink-0">
+                    {permissions.canDeleteHarvestOrFinance &&
+                      (confirmDeleteHarvestId === h.id ? (
+                        <div className="inline-flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={deletingHarvestId === h.id}
+                            onClick={() => void handleConfirmDeleteHarvest(h.id)}
+                            className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                          >
+                            {deletingHarvestId === h.id ? '...' : 'Yakin'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteHarvestId(null)}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          disabled={deletingHarvestId === h.id}
-                          onClick={() => void handleConfirmDeleteHarvest(h.id)}
-                          className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                          onClick={() => setConfirmDeleteHarvestId(h.id)}
+                          aria-label={`Hapus data panen ${h.plantName} tanggal ${h.date}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
                         >
-                          {deletingHarvestId === h.id ? '...' : 'Yakin'}
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Hapus
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteHarvestId(null)}
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
-                        >
-                          Batal
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteHarvestId(h.id)}
-                        aria-label={`Hapus data panen ${h.plantName} tanggal ${h.date}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        Hapus
-                      </button>
-                    )}
+                      ))}
                   </div>
                   <div className="text-xs text-slate-600">
                     {h.quality} · {h.utilization} · Petugas: {h.officer}
@@ -258,14 +282,19 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
                   <th className="py-2 pr-3 font-semibold text-right">Jml / Berat</th>
                   <th className="py-2 pr-3 font-semibold">Kualitas · Guna</th>
                   <th className="py-2 pr-3 font-semibold">Petugas</th>
-                  <th className="py-2 font-semibold text-right">Aksi</th>
+                  {permissions.canDeleteHarvestOrFinance && (
+                    <th className="py-2 font-semibold text-right">Aksi</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {state.harvests.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-xs text-slate-500">
-                      Belum ada data panen tercatat. Gunakan formulir di samping untuk mencatat panen baru.
+                    <td
+                      colSpan={permissions.canDeleteHarvestOrFinance ? 6 : 5}
+                      className="py-6 text-center text-xs text-slate-500"
+                    >
+                      Belum ada data panen tercatat.
                     </td>
                   </tr>
                 ) : (
@@ -282,37 +311,39 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
                         {h.quality} · {h.utilization}
                       </td>
                       <td className="py-2.5 pr-3 text-slate-600">{h.officer}</td>
-                      <td className="py-2.5 text-right">
-                        {confirmDeleteHarvestId === h.id ? (
-                          <div className="inline-flex items-center gap-1.5">
+                      {permissions.canDeleteHarvestOrFinance && (
+                        <td className="py-2.5 text-right">
+                          {confirmDeleteHarvestId === h.id ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={deletingHarvestId === h.id}
+                                onClick={() => void handleConfirmDeleteHarvest(h.id)}
+                                className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                              >
+                                {deletingHarvestId === h.id ? '...' : 'Yakin'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteHarvestId(null)}
+                                className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              disabled={deletingHarvestId === h.id}
-                              onClick={() => void handleConfirmDeleteHarvest(h.id)}
-                              className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                              onClick={() => setConfirmDeleteHarvestId(h.id)}
+                              aria-label={`Hapus data panen ${h.plantName} tanggal ${h.date}`}
+                              className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
                             >
-                              {deletingHarvestId === h.id ? '...' : 'Yakin'}
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              Hapus
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteHarvestId(null)}
-                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteHarvestId(h.id)}
-                            aria-label={`Hapus data panen ${h.plantName} tanggal ${h.date}`}
-                            className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
-                          >
-                            <Trash2 className="w-3 h-3" aria-hidden="true" />
-                            Hapus
-                          </button>
-                        )}
-                      </td>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -322,10 +353,11 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
         </div>
 
         {/* Automatic Harvest Logging Form */}
-        <form
-          onSubmit={handleHarvestSubmit}
-          className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-4"
-        >
+        {permissions.canCreateHarvest && (
+          <form
+            onSubmit={handleHarvestSubmit}
+            className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-4"
+          >
           <div className="border-b border-slate-100 pb-3">
             <h3 className="text-base font-semibold text-slate-900">
               Pencatatan Panen Otomatis
@@ -374,17 +406,17 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
 
           <label className="block text-xs font-medium text-slate-700">
             Jenis Tanaman
-            <select
+            <StyledSelect
+              wrapperClassName="mt-1"
               value={hPlantId}
               onChange={(e) => setHPlantId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
             >
               {state.plants.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.plotName})
                 </option>
               ))}
-            </select>
+            </StyledSelect>
           </label>
 
           <div className="grid grid-cols-2 gap-3">
@@ -396,7 +428,7 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
                 required
                 value={hQty}
                 onChange={(e) => setHQty(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"
               />
             </label>
             <label className="text-xs font-medium text-slate-700">
@@ -407,7 +439,7 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
                 required
                 value={hWeight}
                 onChange={(e) => setHWeight(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"
               />
             </label>
           </div>
@@ -415,27 +447,27 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
           <div className="grid grid-cols-2 gap-3">
             <label className="text-xs font-medium text-slate-700">
               Kualitas Panen
-              <select
+              <StyledSelect
+                wrapperClassName="mt-1"
                 value={hQuality}
                 onChange={(e) => setHQuality(e.target.value as 'Baik' | 'Sedang' | 'Kurang')}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
               >
                 <option value="Baik">Baik</option>
                 <option value="Sedang">Sedang</option>
                 <option value="Kurang">Kurang</option>
-              </select>
+              </StyledSelect>
             </label>
             <label className="text-xs font-medium text-slate-700">
               Pemanfaatan
-              <select
+              <StyledSelect
+                wrapperClassName="mt-1"
                 value={hUtil}
                 onChange={(e) => setHUtil(e.target.value as 'Dijual' | 'Dibagikan' | 'Diolah')}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
               >
                 <option value="Dijual">Dijual (masuk Kas)</option>
                 <option value="Dibagikan">Dibagikan</option>
                 <option value="Diolah">Diolah</option>
-              </select>
+              </StyledSelect>
             </label>
           </div>
 
@@ -492,7 +524,8 @@ export const HarvestSection: React.FC<HarvestSectionProps> = ({
             <Plus className="w-4 h-4" aria-hidden="true" />
             Simpan Hasil Panen
           </button>
-        </form>
+          </form>
+        )}
       </section>
     </div>
   );

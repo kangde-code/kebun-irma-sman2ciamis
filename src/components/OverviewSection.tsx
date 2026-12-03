@@ -4,17 +4,35 @@ import {
   CheckCircle2,
   Circle,
   Bell,
+  NotebookPen,
   Sprout,
   ArrowRight,
   Calendar,
 } from 'lucide-react';
 import {computeActiveAlerts, getIndonesianDayName} from '../lib/notifications';
-import type {GardenState, PlantProfile} from '../types/garden';
+import type {RolePermissions} from '../lib/rbac';
+import type {
+  GardenState,
+  PlantProfile,
+  SupervisorNote,
+  SupervisorNoteType,
+  UserRole,
+} from '../types/garden';
 import {GrowthCharts} from './GrowthCharts';
+import {StageAnalysisDashboard} from './StageAnalysisDashboard';
+import {SupervisorNotesPanel} from './SupervisorNotesPanel';
 import {VegetableEncyclopedia} from './VegetableEncyclopedia';
 
 interface OverviewSectionProps {
   state: GardenState;
+  permissions: RolePermissions;
+  userRole: UserRole | null;
+  supervisorNotes: SupervisorNote[];
+  onAddSupervisorNote: (input: {
+    targetArea: string;
+    content: string;
+    noteType?: SupervisorNoteType;
+  }) => Promise<void>;
   isOnline: boolean;
   pendingCount: number;
   onToggleReminder: (id: string) => Promise<void>;
@@ -28,6 +46,10 @@ interface OverviewSectionProps {
 
 export const OverviewSection: React.FC<OverviewSectionProps> = ({
   state,
+  permissions,
+  userRole,
+  supervisorNotes,
+  onAddSupervisorNote,
   isOnline,
   pendingCount,
   onToggleReminder,
@@ -93,14 +115,26 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               </p>
             </div>
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={onOpenQuickLog}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
-              >
-                Catat Jurnal Sore
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
+              {permissions.canCreateJournal ? (
+                <button
+                  type="button"
+                  onClick={onOpenQuickLog}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-emerald-900 hover:to-emerald-800 transition-all whitespace-nowrap shrink-0 min-h-[44px] cursor-pointer"
+                >
+                  <NotebookPen className="w-4 h-4" aria-hidden="true" />
+                  Catat Jurnal Sore
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              ) : permissions.canExportReports ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('report')}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
+                >
+                  Lihat &amp; Cetak Laporan
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => onNavigateTab('map')}
@@ -136,32 +170,47 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             </div>
 
             <div className="mt-4 divide-y divide-slate-100">
-              {state.careReminders.map((task) => (
-                <button
-                  key={task.id}
-                  type="button"
-                  onClick={() => onToggleReminder(task.id)}
-                  className="w-full py-3 flex items-start gap-3 text-left hover:bg-slate-50/80 rounded-lg px-2 -mx-2 transition-colors min-h-[48px]"
-                >
-                  {task.completedToday ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                  ) : (
-                    <Circle className="w-5 h-5 text-slate-300 shrink-0 mt-0.5" aria-hidden="true" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div
-                      className={`text-sm font-medium ${
-                        task.completedToday ? 'line-through text-slate-400' : 'text-slate-900'
-                      }`}
-                    >
-                      {task.type} · {task.plotName}
+              {state.careReminders.map((task) => {
+                const content = (
+                  <>
+                    {task.completedToday ? (
+                      <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                    ) : (
+                      <Circle className="w-5 h-5 text-slate-300 shrink-0 mt-0.5" aria-hidden="true" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className={`text-sm font-medium ${
+                          task.completedToday ? 'line-through text-slate-400' : 'text-slate-900'
+                        }`}
+                      >
+                        {task.type} · {task.plotName}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                        Pukul {task.dueTime} WIB · {task.frequencyLabel}
+                      </div>
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
-                      Pukul {task.dueTime} WIB · {task.frequencyLabel}
-                    </div>
+                  </>
+                );
+
+                return permissions.canToggleReminder ? (
+                  <button
+                    key={task.id}
+                    type="button"
+                    onClick={() => onToggleReminder(task.id)}
+                    className="w-full py-3 flex items-start gap-3 text-left hover:bg-slate-50/80 rounded-lg px-2 -mx-2 transition-colors min-h-[48px]"
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div
+                    key={task.id}
+                    className="w-full py-3 flex items-start gap-3 text-left px-2 -mx-2 min-h-[48px]"
+                  >
+                    {content}
                   </div>
-                </button>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -228,9 +277,21 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
         </div>
       </section>
 
+      {/* Dashboard Analisis Perkembangan Tahapan Proses Budidaya */}
+      <StageAnalysisDashboard state={state} onNavigateTab={onNavigateTab} />
+
+      {/* Catatan Monitoring Wakasek & Arahan Evaluasi Kepala Sekolah */}
+      <SupervisorNotesPanel
+        notes={supervisorNotes}
+        permissions={permissions}
+        userRole={userRole}
+        onAddNote={onAddSupervisorNote}
+      />
+
       {/* Ensiklopedia Sayuran Kebun placed directly on the front page */}
       <VegetableEncyclopedia
         state={state}
+        permissions={permissions}
         onOpenPassport={onOpenPassport}
         onAddPlant={onAddPlant}
       />
@@ -284,7 +345,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 <div className="text-sm font-semibold text-slate-900">{alert.title}</div>
                 <p className="text-xs text-slate-600 leading-relaxed">{alert.description}</p>
               </div>
-              {alert.actionLabel && (
+              {alert.actionLabel && permissions.canToggleReminder && (
                 <button
                   type="button"
                   onClick={() => {

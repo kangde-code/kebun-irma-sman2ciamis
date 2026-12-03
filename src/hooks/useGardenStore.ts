@@ -21,25 +21,57 @@ import {
   db,
   handleFirestoreError,
   OperationType,
+  signInWithGoogle,
+  signOutUser,
 } from '../lib/firebase';
 import {
   clearSyncQueue,
   enqueueSyncMutation,
+  markIdDeleted,
+  readDeletedIds,
   readOfflineState,
   readSyncQueue,
   writeOfflineState,
 } from '../lib/offlineDb';
+import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  canApplyServerMutation,
+  DEFAULT_STUDENT_GROUP,
+  getPermissionsForRole,
+  isValidGardenGroup,
+  isValidUserRole,
+  normalizeGardenGroup,
+  type RolePermissions,
+} from '../lib/rbac';
+import {
+  hasMissingUserRecords,
+  isDummyRecordId,
+  mergeGardenStates,
+  stripDummyRecords,
+} from '../lib/stateMerge';
 import type {
+  AuditLogEntry,
+  AuthMode,
+  AuthStatus,
   CareTaskReminder,
   CycleReflection,
   DailyJournalEntry,
   FinanceRecord,
+  GardenGroup,
   GardenState,
   HarvestRecord,
+  LocalAccountSummary,
+  LocalAuthUser,
   NotificationSettings,
   PhotoDocRecord,
   PlantProfile,
+  RoleInviteRecord,
+  StudentGroupDirectoryEntry,
+  SupervisorNote,
+  SupervisorNoteType,
   SyncMutation,
+  UserRole,
+  UserRoleRecord,
   WeeklyReportLog,
 } from '../types/garden';
 import {useOnlineStatus} from './usePWAInstall';
@@ -150,6 +182,7 @@ function buildJournalDoc(j: DailyJournalEntry, uid: string) {
     ...(photoId ? {photoId} : {}),
     supervisorInitials: (j.supervisorInitials || '').slice(0, 16),
     ...(recorder ? {recorderName: recorder} : {}),
+    ...(isValidGardenGroup(j.groupId) ? {groupId: j.groupId} : {}),
     isClubShared: true,
     authorUid: uid,
     createdAt: serverTimestamp(),
@@ -191,6 +224,7 @@ function buildHarvestDoc(h: HarvestRecord, uid: string) {
       h.utilization === 'Dibagikan' || h.utilization === 'Diolah' ? h.utilization : 'Dijual',
     officer: (h.officer || 'Anggota IRMA').trim().slice(0, 120) || 'Anggota IRMA',
     notes: (h.notes || '').slice(0, 400),
+    ...(isValidGardenGroup(h.groupId) ? {groupId: h.groupId} : {}),
     isClubShared: true,
     authorUid: uid,
     createdAt: serverTimestamp(),
@@ -227,6 +261,7 @@ function buildPhotoDoc(p: PhotoDocRecord, uid: string) {
     imageUrl: (p.imageUrl || '/src/assets/images/hero_garden_irma_1796099022338.jpg').slice(0, 195000),
     instagramUrl: (p.instagramUrl || 'https://instagram.com/irma.sman2ciamis').slice(0, 300),
     verifiedByAdvisor: Boolean(p.verifiedByAdvisor),
+    ...(isValidGardenGroup(p.groupId) ? {groupId: p.groupId} : {}),
     isClubShared: true,
     authorUid: uid,
     createdAt: serverTimestamp(),
@@ -245,6 +280,7 @@ function buildWeeklyReportDoc(w: WeeklyReportLog, uid: string) {
     summaryText: (w.summaryText || '').slice(0, 1200),
     sentVia: (w.sentVia || 'Aplikasi Kebun IRMA').slice(0, 100),
     sentAt: (w.sentAt || new Date().toISOString()).slice(0, 40),
+    ...(isValidGardenGroup(w.groupId) ? {groupId: w.groupId} : {}),
     isClubShared: true,
     authorUid: uid,
     createdAt: serverTimestamp(),
@@ -268,16 +304,55 @@ export function useGardenStore() {
   const [state, setState] = useState<GardenState>(INITIAL_GARDEN_STATE);
   const [hydrated, setHydrated] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [localUser, setLocalUser] = useState<LocalAuthUser | null>(null);
+  const [firebaseAuthReady, setFirebaseAuthReady] = useState(false);
+  const [authStatusReady, setAuthStatusReady] = useState(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>({
+    hasAccountsConfigured: true,
+    configuredUsernames: [],
+    envConfiguredRoles: [],
+  });
+  const [userRole, setUserRole] = useState<UserRole | null>(null);
+  const [activeGroupId, setActiveGroupId] = useState<GardenGroup | undefined>(undefined);
+  const [roleResolvedUid, setRoleResolvedUid] = useState<string | null>(null);
+  const [roleLoading, setRoleLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [userRolesList, setUserRolesList] = useState<UserRoleRecord[]>([]);
+  const [roleInvitesList, setRoleInvitesList] = useState<RoleInviteRecord[]>([]);
+  const [localAccountsList, setLocalAccountsList] = useState<LocalAccountSummary[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [supervisorNotes, setSupervisorNotes] = useState<SupervisorNote[]>([]);
+  const [studentGroupsList, setStudentGroupsList] = useState<StudentGroupDirectoryEntry[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncMessage, setLastSyncMessage] = useState<string | null>(null);
 
   const stateRef = useRef<GardenState>(INITIAL_GARDEN_STATE);
   const userRef = useRef<User | null>(null);
+  const localUserRef = useRef<LocalAuthUser | null>(null);
+  const customTokenRef = useRef<string | null>(null);
+  const userRoleRef = useRef<UserRole | null>(null);
+  const activeGroupIdRef = useRef<GardenGroup | undefined>(undefined);
   const syncingRef = useRef(false);
   const seededUidRef = useRef<string | null>(null);
   const seedPromiseRef = useRef<Promise<void> | null>(null);
+
+  const authLoading = !firebaseAuthReady || !authStatusReady;
+  const authMode: AuthMode | null = localUser ? 'password' : user ? 'google' : null;
+  const isAuthenticated = Boolean(localUser || (user && user.emailVerified));
+  const activeUid = localUser?.uid ?? user?.uid ?? null;
+  const activeUsername = localUser?.username ?? null;
+  const activeDisplayName = localUser?.displayName || user?.displayName || user?.email || '';
+
+  const permissions: RolePermissions = getPermissionsForRole(userRole);
+
+  const getActiveBearerToken = useCallback(async (): Promise<string | null> => {
+    if (customTokenRef.current) return customTokenRef.current;
+    if (userRef.current && userRef.current.emailVerified) {
+      return userRef.current.getIdToken();
+    }
+    return null;
+  }, []);
 
   const updateLocalState = useCallback(async (updater: (prev: GardenState) => GardenState) => {
     const next = updater(stateRef.current);
@@ -287,7 +362,7 @@ export function useGardenStore() {
     await writeOfflineState(next);
   }, []);
 
-  const ensureFirestoreSeeded = useCallback(async (currentUser: User) => {
+  const ensureFirestoreSeeded = useCallback(async (currentUser: User, role: UserRole) => {
     if (!currentUser.emailVerified || !navigator.onLine) return;
     if (seededUidRef.current === currentUser.uid) return;
     if (seedPromiseRef.current) {
@@ -309,47 +384,28 @@ export function useGardenStore() {
         return;
       }
 
-      const [plantsSnap, journalsSnap, remSnap, harvestsSnap, finSnap, photosSnap, reportsSnap] =
-        await Promise.all([
-          getDocs(query(collection(db, 'plants'), where('isPublic', '==', true))).catch((err) =>
-            handleFirestoreError(err, OperationType.LIST, 'plants'),
-          ),
-          getDocs(query(collection(db, 'journals'), where('isClubShared', '==', true))).catch((err) =>
-            handleFirestoreError(err, OperationType.LIST, 'journals'),
-          ),
-          getDocs(query(collection(db, 'careReminders'), where('isClubShared', '==', true))).catch(
-            (err) => handleFirestoreError(err, OperationType.LIST, 'careReminders'),
-          ),
-          getDocs(query(collection(db, 'harvests'), where('isClubShared', '==', true))).catch((err) =>
-            handleFirestoreError(err, OperationType.LIST, 'harvests'),
-          ),
-          getDocs(query(collection(db, 'finances'), where('isClubShared', '==', true))).catch((err) =>
-            handleFirestoreError(err, OperationType.LIST, 'finances'),
-          ),
-          getDocs(query(collection(db, 'photos'), where('isClubShared', '==', true))).catch((err) =>
-            handleFirestoreError(err, OperationType.LIST, 'photos'),
-          ),
-          getDocs(query(collection(db, 'weeklyReports'), where('isClubShared', '==', true))).catch(
-            (err) => handleFirestoreError(err, OperationType.LIST, 'weeklyReports'),
-          ),
-        ]);
+      // Strict separation: ONLY Pembina initializes baseline operational garden docs
+      if (role !== 'pembina') {
+        seededUidRef.current = currentUser.uid;
+        return;
+      }
+
+      // Only seed structural reference data (plant encyclopedia, care reminders, clubConfig).
+      // Never seed dummy journals, harvests, finances, photos, or weeklyReports.
+      const [plantsSnap, remSnap] = await Promise.all([
+        getDocs(query(collection(db, 'plants'), where('isPublic', '==', true))).catch((err) =>
+          handleFirestoreError(err, OperationType.LIST, 'plants'),
+        ),
+        getDocs(query(collection(db, 'careReminders'), where('isClubShared', '==', true))).catch(
+          (err) => handleFirestoreError(err, OperationType.LIST, 'careReminders'),
+        ),
+      ]);
 
       const batch = writeBatch(db);
-      let hasWrites = false;
-
       const existingPlantIds = new Set(plantsSnap.docs.map((d) => d.id));
       for (const p of INITIAL_GARDEN_STATE.plants) {
         if (!existingPlantIds.has(p.id)) {
           batch.set(doc(db, 'plants', p.id), buildPlantDoc(p, currentUser.uid));
-          hasWrites = true;
-        }
-      }
-
-      const existingJournalIds = new Set(journalsSnap.docs.map((d) => d.id));
-      for (const j of INITIAL_GARDEN_STATE.journals) {
-        if (!existingJournalIds.has(j.id)) {
-          batch.set(doc(db, 'journals', j.id), buildJournalDoc(j, currentUser.uid));
-          hasWrites = true;
         }
       }
 
@@ -357,39 +413,6 @@ export function useGardenStore() {
       for (const r of INITIAL_GARDEN_STATE.careReminders) {
         if (!existingRemIds.has(r.id)) {
           batch.set(doc(db, 'careReminders', r.id), buildCareReminderDoc(r, currentUser.uid));
-          hasWrites = true;
-        }
-      }
-
-      const existingHarvestIds = new Set(harvestsSnap.docs.map((d) => d.id));
-      for (const h of INITIAL_GARDEN_STATE.harvests) {
-        if (!existingHarvestIds.has(h.id)) {
-          batch.set(doc(db, 'harvests', h.id), buildHarvestDoc(h, currentUser.uid));
-          hasWrites = true;
-        }
-      }
-
-      const existingFinIds = new Set(finSnap.docs.map((d) => d.id));
-      for (const f of INITIAL_GARDEN_STATE.finances) {
-        if (!existingFinIds.has(f.id)) {
-          batch.set(doc(db, 'finances', f.id), buildFinanceDoc(f, currentUser.uid));
-          hasWrites = true;
-        }
-      }
-
-      const existingPhotoIds = new Set(photosSnap.docs.map((d) => d.id));
-      for (const p of INITIAL_GARDEN_STATE.photos) {
-        if (!existingPhotoIds.has(p.id)) {
-          batch.set(doc(db, 'photos', p.id), buildPhotoDoc(p, currentUser.uid));
-          hasWrites = true;
-        }
-      }
-
-      const existingReportIds = new Set(reportsSnap.docs.map((d) => d.id));
-      for (const wr of INITIAL_GARDEN_STATE.weeklyReports) {
-        if (!existingReportIds.has(wr.id)) {
-          batch.set(doc(db, 'weeklyReports', wr.id), buildWeeklyReportDoc(wr, currentUser.uid));
-          hasWrites = true;
         }
       }
 
@@ -402,14 +425,11 @@ export function useGardenStore() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      hasWrites = true;
 
-      if (hasWrites) {
-        try {
-          await batch.commit();
-        } catch (error) {
-          handleFirestoreError(error, OperationType.WRITE, 'initial_seed_batch');
-        }
+      try {
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, 'initial_seed_batch');
       }
       seededUidRef.current = currentUser.uid;
     };
@@ -421,71 +441,486 @@ export function useGardenStore() {
     await seedPromiseRef.current;
   }, []);
 
-  const syncViaServerApi = useCallback(async (interactive: boolean): Promise<boolean> => {
-    try {
-      const queue = await readSyncQueue();
-      if (queue.length > 0) {
-        const res = await fetch('/api/sync', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({mutations: queue}),
-        });
+  const reconcileLocalWithFirestore = useCallback(
+    async (currentUser: User, role: UserRole): Promise<number> => {
+      const deleted = readDeletedIds();
+      const isPembinaUser = role === 'pembina';
+      const canWriteOps = role === 'pembina' || role === 'siswa';
+      const canCreateJournalOrPhoto = role === 'siswa';
+      const canVerifyOps = role === 'pembina';
+      const studentGroup = role === 'siswa' ? normalizeGardenGroup(activeGroupIdRef.current) : null;
+
+      const isVisibleToCurrentStudent = (data: Record<string, unknown>): boolean => {
+        if (!studentGroup) return true;
+        if (typeof data.groupId === 'string' && data.groupId.length > 0) {
+          return data.groupId === studentGroup;
+        }
+        if (typeof data.authorUid === 'string' && data.authorUid !== currentUser.uid) {
+          return false;
+        }
+        return true;
+      };
+
+      const [plantsSnap, journalsSnap, harvestsSnap, finSnap, photosSnap, reportsSnap] =
+      await Promise.all([
+        getDocs(query(collection(db, 'plants'), where('isPublic', '==', true))).catch((err) =>
+          handleFirestoreError(err, OperationType.LIST, 'plants'),
+        ),
+        getDocs(query(collection(db, 'journals'), where('isClubShared', '==', true))).catch((err) =>
+          handleFirestoreError(err, OperationType.LIST, 'journals'),
+        ),
+        getDocs(query(collection(db, 'harvests'), where('isClubShared', '==', true))).catch((err) =>
+          handleFirestoreError(err, OperationType.LIST, 'harvests'),
+        ),
+        getDocs(query(collection(db, 'finances'), where('isClubShared', '==', true))).catch((err) =>
+          handleFirestoreError(err, OperationType.LIST, 'finances'),
+        ),
+        getDocs(query(collection(db, 'photos'), where('isClubShared', '==', true))).catch((err) =>
+          handleFirestoreError(err, OperationType.LIST, 'photos'),
+        ),
+        getDocs(query(collection(db, 'weeklyReports'), where('isClubShared', '==', true))).catch(
+          (err) => handleFirestoreError(err, OperationType.LIST, 'weeklyReports'),
+        ),
+      ]);
+
+    const ops: Array<
+      | {kind: 'set'; path: [string, string]; data: Record<string, unknown>}
+      | {kind: 'delete'; path: [string, string]}
+    > = [];
+
+    const remotePlantIds = new Set(plantsSnap.docs.map((d) => d.id));
+    const remoteJournalIds = new Set<string>();
+    const remoteHarvestIds = new Set<string>();
+    const remoteFinIds = new Set<string>();
+    const remotePhotoIds = new Set<string>();
+    const remoteReportIds = new Set<string>();
+
+    const remoteJournals: DailyJournalEntry[] = [];
+    for (const d of journalsSnap.docs) {
+      const data = d.data();
+      const id = String(data.id || d.id);
+      remoteJournalIds.add(id);
+      if (isDummyRecordId('journals', id)) {
+        if (data.authorUid === currentUser.uid || isPembinaUser) {
+          ops.push({kind: 'delete', path: ['journals', d.id]});
+        }
+        continue;
+      }
+      if (deleted.journals.includes(id)) continue;
+      if (!isVisibleToCurrentStudent(data)) continue;
+      remoteJournals.push({
+        id,
+        date: String(data.date || ''),
+        dayName: String(data.dayName || 'Senin'),
+        weekNumber: Number(data.weekNumber || 1),
+        stage: data.stage,
+        plantId: String(data.plantId || 'plant-selada'),
+        petugas: Array.isArray(data.petugas) ? data.petugas : [],
+        weather: data.weather || 'Cerah',
+        activities: data.activities || {
+          siramPagi: false,
+          siramSore: false,
+          gulma: false,
+          pupuk: false,
+          hama: false,
+        },
+        sample1Cm: Number(data.sample1Cm || 0),
+        sample2Cm: Number(data.sample2Cm || 0),
+        sample3Cm: Number(data.sample3Cm || 0),
+        leafCount: Number(data.leafCount || 0),
+        condition: String(data.condition || ''),
+        issueAndAction: String(data.issueAndAction || ''),
+        documented: Boolean(data.documented),
+        ...(data.photoId ? {photoId: String(data.photoId)} : {}),
+        supervisorInitials: String(data.supervisorInitials || ''),
+        ...(data.recorderName ? {recorderName: String(data.recorderName)} : {}),
+        ...(data.groupId ? {groupId: String(data.groupId)} : {}),
+        ...(data.authorUid ? {authorUid: String(data.authorUid)} : {}),
+        createdAt: toIsoString(data.createdAt, new Date().toISOString()),
+      } as DailyJournalEntry);
+    }
+
+    const remoteHarvests: HarvestRecord[] = [];
+    for (const d of harvestsSnap.docs) {
+      const data = d.data();
+      const id = String(data.id || d.id);
+      remoteHarvestIds.add(id);
+      if (isDummyRecordId('harvests', id)) {
+        if (data.authorUid === currentUser.uid || isPembinaUser) {
+          ops.push({kind: 'delete', path: ['harvests', d.id]});
+        }
+        continue;
+      }
+      if (deleted.harvests.includes(id)) continue;
+      if (!isVisibleToCurrentStudent(data)) continue;
+      remoteHarvests.push({
+        id,
+        date: String(data.date || ''),
+        monthKey: String(data.monthKey || ''),
+        cycle: Number(data.cycle || 1),
+        plantId: String(data.plantId || ''),
+        plantName: String(data.plantName || ''),
+        quantityPlants: Number(data.quantityPlants || 0),
+        weightGrams: Number(data.weightGrams || 0),
+        quality: data.quality || 'Baik',
+        utilization: data.utilization || 'Dijual',
+        officer: String(data.officer || ''),
+        notes: String(data.notes || ''),
+        ...(data.groupId ? {groupId: String(data.groupId)} : {}),
+        ...(data.authorUid ? {authorUid: String(data.authorUid)} : {}),
+      } as HarvestRecord);
+    }
+
+    const remoteFinances: FinanceRecord[] = [];
+    for (const d of finSnap.docs) {
+      const data = d.data();
+      const id = String(data.id || d.id);
+      remoteFinIds.add(id);
+      if (isDummyRecordId('finances', id)) {
+        if (data.authorUid === currentUser.uid || isPembinaUser) {
+          ops.push({kind: 'delete', path: ['finances', d.id]});
+        }
+        continue;
+      }
+      if (deleted.finances.includes(id)) continue;
+      remoteFinances.push({
+        id,
+        date: String(data.date || ''),
+        description: String(data.description || ''),
+        quantity: Number(data.quantity || 0),
+        unitPrice: Number(data.unitPrice || 0),
+        income: Number(data.income || 0),
+        expense: Number(data.expense || 0),
+        treasurerInitials: String(data.treasurerInitials || ''),
+        ...(data.authorUid ? {authorUid: String(data.authorUid)} : {}),
+      } as FinanceRecord);
+    }
+
+    const remotePhotos: PhotoDocRecord[] = [];
+    for (const d of photosSnap.docs) {
+      const data = d.data();
+      const id = String(data.id || d.id);
+      remotePhotoIds.add(id);
+      if (isDummyRecordId('photos', id)) {
+        if (data.authorUid === currentUser.uid || isPembinaUser) {
+          ops.push({kind: 'delete', path: ['photos', d.id]});
+        }
+        continue;
+      }
+      if (deleted.photos.includes(id)) continue;
+      if (!isVisibleToCurrentStudent(data)) continue;
+      remotePhotos.push({
+        id,
+        weekNumber: Number(data.weekNumber || 1),
+        date: String(data.date || ''),
+        stage: data.stage,
+        contentType: data.contentType || 'Foto',
+        officer: String(data.officer || ''),
+        caption: String(data.caption || ''),
+        imageUrl: String(data.imageUrl || ''),
+        instagramUrl: String(data.instagramUrl || ''),
+        verifiedByAdvisor: Boolean(data.verifiedByAdvisor),
+        ...(data.groupId ? {groupId: String(data.groupId)} : {}),
+        ...(data.authorUid ? {authorUid: String(data.authorUid)} : {}),
+      } as PhotoDocRecord);
+    }
+
+    const remoteReports: WeeklyReportLog[] = [];
+    for (const d of reportsSnap.docs) {
+      const data = d.data();
+      const id = String(data.id || d.id);
+      remoteReportIds.add(id);
+      if (isDummyRecordId('weeklyReports', id)) {
+        if (data.authorUid === currentUser.uid || isPembinaUser) {
+          ops.push({kind: 'delete', path: ['weeklyReports', d.id]});
+        }
+        continue;
+      }
+      if (deleted.weeklyReports.includes(id)) continue;
+      if (!isVisibleToCurrentStudent(data)) continue;
+      remoteReports.push({
+        id,
+        weekNumber: Number(data.weekNumber || 1),
+        dateRange: String(data.dateRange || ''),
+        recorderName: String(data.recorderName || 'Tim Kebun IRMA'),
+        pancaWaluyaReflection: String(data.pancaWaluyaReflection || ''),
+        instagramLink: String(data.instagramLink || ''),
+        summaryText: String(data.summaryText || ''),
+        sentVia: String(data.sentVia || ''),
+        sentAt: String(data.sentAt || ''),
+        ...(data.groupId ? {groupId: String(data.groupId)} : {}),
+        ...(data.authorUid ? {authorUid: String(data.authorUid)} : {}),
+      } as WeeklyReportLog);
+    }
+
+    const remotePlants: PlantProfile[] = plantsSnap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: String(data.id || d.id),
+        slug: String(data.slug || ''),
+        name: String(data.name || ''),
+        latinName: String(data.latinName || ''),
+        variety: String(data.variety || 'Organik Kebun IRMA'),
+        plotName: String(data.plotName || ''),
+        imageUrl: String(data.imageUrl || '/src/assets/images/crop_selada_hijau_1796099022565.jpg'),
+        plantedDate: String(data.plantedDate || ''),
+        cycleNumber: Number(data.cycleNumber || 1),
+        stage: data.stage,
+        origin: String(data.origin || ''),
+        cultivationProcess: Array.isArray(data.cultivationProcess) ? data.cultivationProcess : [],
+        utilization: Array.isArray(data.utilization) ? data.utilization : [],
+        harvestCycleDays: Number(data.harvestCycleDays || 35),
+        germinationDays: String(data.germinationDays || ''),
+        transplantDays: String(data.transplantDays || ''),
+        nutritionNeeds: data.nutritionNeeds || INITIAL_GARDEN_STATE.plants[0].nutritionNeeds,
+      } as PlantProfile;
+    });
+
+    // Push any local user-managed records missing from Firestore (e.g., after redeploy or offline work)
+    // Admin (technical), Wakasek, and Kepsek NEVER push routine operational garden writes.
+    let uploadedUserRecords = 0;
+    const localClean = stripDummyRecords(stateRef.current, deleted);
+
+    if (canWriteOps) {
+      if (isPembinaUser) {
+        for (const p of localClean.plants) {
+          const safeId = sanitizeId(p.id, 'plant');
+          if (!remotePlantIds.has(p.id) && !remotePlantIds.has(safeId)) {
+            ops.push({
+              kind: 'set',
+              path: ['plants', safeId],
+              data: buildPlantDoc(p, currentUser.uid),
+            });
+            uploadedUserRecords += 1;
+          }
+        }
+      }
+      if (canCreateJournalOrPhoto) {
+        for (const j of localClean.journals) {
+          const safeId = sanitizeId(j.id, 'j');
+          if (!remoteJournalIds.has(j.id) && !remoteJournalIds.has(safeId)) {
+            const safeJournal = canVerifyOps ? j : {...j, supervisorInitials: ''};
+            ops.push({
+              kind: 'set',
+              path: ['journals', safeId],
+              data: buildJournalDoc(safeJournal, currentUser.uid),
+            });
+            uploadedUserRecords += 1;
+          }
+        }
+      }
+      for (const h of localClean.harvests) {
+        const safeId = sanitizeId(h.id, 'h');
+        if (!remoteHarvestIds.has(h.id) && !remoteHarvestIds.has(safeId)) {
+          ops.push({
+            kind: 'set',
+            path: ['harvests', safeId],
+            data: buildHarvestDoc(h, currentUser.uid),
+          });
+          uploadedUserRecords += 1;
+        }
+      }
+      for (const f of localClean.finances) {
+        const safeId = sanitizeId(f.id, 'f');
+        if (!remoteFinIds.has(f.id) && !remoteFinIds.has(safeId)) {
+          ops.push({
+            kind: 'set',
+            path: ['finances', safeId],
+            data: buildFinanceDoc(f, currentUser.uid),
+          });
+          uploadedUserRecords += 1;
+        }
+      }
+      if (canCreateJournalOrPhoto) {
+        for (const ph of localClean.photos) {
+          const safeId = sanitizeId(ph.id, 'p');
+          if (!remotePhotoIds.has(ph.id) && !remotePhotoIds.has(safeId)) {
+            const safePhoto = canVerifyOps ? ph : {...ph, verifiedByAdvisor: false};
+            ops.push({
+              kind: 'set',
+              path: ['photos', safeId],
+              data: buildPhotoDoc(safePhoto, currentUser.uid),
+            });
+            uploadedUserRecords += 1;
+          }
+        }
+      }
+      for (const wr of localClean.weeklyReports) {
+        const safeId = sanitizeId(wr.id, 'wr');
+        if (!remoteReportIds.has(wr.id) && !remoteReportIds.has(safeId)) {
+          ops.push({
+            kind: 'set',
+            path: ['weeklyReports', safeId],
+            data: buildWeeklyReportDoc(wr, currentUser.uid),
+          });
+          uploadedUserRecords += 1;
+        }
+      }
+    }
+
+    for (let i = 0; i < ops.length; i += 400) {
+      const chunk = ops.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        const ref = doc(db, op.path[0], op.path[1]);
+        if (op.kind === 'set') {
+          batch.set(ref, op.data);
+        } else {
+          batch.delete(ref);
+        }
+      }
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'reconcile_firestore_batch');
+      }
+    }
+
+    const remoteSnapshot: GardenState = {
+      ...stateRef.current,
+      plants: remotePlants.length > 0 ? remotePlants : stateRef.current.plants,
+      journals: remoteJournals,
+      harvests: remoteHarvests,
+      finances: remoteFinances,
+      photos: remotePhotos,
+      weeklyReports: remoteReports,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const merged = mergeGardenStates(
+      localClean,
+      remoteSnapshot,
+      deleted,
+      INITIAL_GARDEN_STATE.picketSchedule,
+    );
+    stateRef.current = merged;
+    setState(merged);
+    await writeOfflineState(merged);
+    return uploadedUserRecords;
+  }, []);
+
+  const syncViaServerApi = useCallback(
+    async (interactive: boolean, currentUser?: User | null, role?: UserRole | null): Promise<boolean> => {
+      try {
+        const deletedIds = readDeletedIds();
+        const activeRole = role ?? userRoleRef.current;
+        if (!activeRole) {
+          return false;
+        }
+        let token = customTokenRef.current;
+        if (!token) {
+          const activeUser = currentUser ?? userRef.current;
+          if (!activeUser || !activeUser.emailVerified) {
+            return false;
+          }
+          token = await activeUser.getIdToken();
+        }
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        };
+
+        const queue = await readSyncQueue();
+        const allowedQueue = queue.filter((m) => canApplyServerMutation(activeRole, m.action, m.payload).allowed);
+        if (allowedQueue.length > 0) {
+          const res = await fetch('/api/sync', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({mutations: allowedQueue}),
+          });
+          const contentType = res.headers.get('content-type') || '';
+          if (!res.ok || !contentType.includes('application/json')) {
+            return false;
+          }
+          const data = (await res.json()) as {syncedCount?: number; state?: GardenState};
+          if (data?.state && Array.isArray(data.state.plants)) {
+            const mergedAfterQueue = mergeGardenStates(
+              stateRef.current,
+              data.state,
+              deletedIds,
+              INITIAL_GARDEN_STATE.picketSchedule,
+            );
+            stateRef.current = mergedAfterQueue;
+            setState(mergedAfterQueue);
+            await writeOfflineState(mergedAfterQueue);
+          }
+          await clearSyncQueue();
+          setPendingCount(0);
+          setLastSyncMessage(`${data.syncedCount ?? allowedQueue.length} data tersinkron ke server`);
+          setTimeout(() => setLastSyncMessage(null), 4000);
+        }
+
+        const res = await fetch('/api/state', {headers: {Authorization: `Bearer ${token}`}});
         const contentType = res.headers.get('content-type') || '';
         if (!res.ok || !contentType.includes('application/json')) {
           return false;
         }
-        const data = (await res.json()) as {syncedCount?: number; state?: GardenState};
-        if (data?.state && Array.isArray(data.state.plants)) {
-          stateRef.current = data.state;
-          setState(data.state);
-          await writeOfflineState(data.state);
-        }
-        await clearSyncQueue();
-        setPendingCount(0);
-        setLastSyncMessage(`${data.syncedCount ?? queue.length} data tersinkron otomatis ke server`);
-        setTimeout(() => setLastSyncMessage(null), 4000);
-        return true;
-      }
+        const rawServerState = (await res.json()) as GardenState;
+        if (rawServerState && Array.isArray(rawServerState.plants)) {
+          const cleanServer = stripDummyRecords(rawServerState, deletedIds);
+          const cleanLocal = stripDummyRecords(stateRef.current, deletedIds);
+          const merged = mergeGardenStates(
+            cleanLocal,
+            cleanServer,
+            deletedIds,
+            INITIAL_GARDEN_STATE.picketSchedule,
+          );
 
-      const res = await fetch('/api/state');
-      const contentType = res.headers.get('content-type') || '';
-      if (!res.ok || !contentType.includes('application/json')) {
+          stateRef.current = merged;
+          setState(merged);
+          await writeOfflineState(merged);
+
+          if (
+            hasMissingUserRecords(merged, cleanServer) &&
+            canApplyServerMutation(activeRole, 'REPLACE_STATE').allowed
+          ) {
+            const pushRes = await fetch('/api/sync', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                mutations: [
+                  {
+                    id: `restore-${Date.now()}`,
+                    action: 'REPLACE_STATE',
+                    payload: {state: merged, deletedIds},
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+              }),
+            });
+            if (pushRes.ok) {
+              setLastSyncMessage('Data pengguna dipulihkan & disinkronkan ulang otomatis');
+              setTimeout(() => setLastSyncMessage(null), 4000);
+              return true;
+            }
+          }
+        }
+        if (interactive) {
+          setLastSyncMessage('Data tersinkron otomatis');
+          setTimeout(() => setLastSyncMessage(null), 3000);
+        }
+        return true;
+      } catch {
         return false;
       }
-      const serverState = (await res.json()) as GardenState;
-      if (serverState && Array.isArray(serverState.plants)) {
-        if (!stateRef.current.updatedAt || serverState.updatedAt > stateRef.current.updatedAt) {
-          const mergedServer: GardenState = {
-            ...serverState,
-            picketSchedule: INITIAL_GARDEN_STATE.picketSchedule,
-          };
-          stateRef.current = mergedServer;
-          setState(mergedServer);
-          await writeOfflineState(mergedServer);
-        }
-      }
-      if (interactive) {
-        setLastSyncMessage('Data tersinkron otomatis');
-        setTimeout(() => setLastSyncMessage(null), 3000);
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
+    },
+    [],
+  );
 
   const syncNow = useCallback(
     async (interactive = false) => {
       if (!navigator.onLine || syncingRef.current) return;
-      const currentUser = userRef.current;
-      if (!currentUser || !currentUser.emailVerified) {
+      const activeRole = userRoleRef.current;
+
+      // Password-authenticated sessions sync strictly via server API (/api/sync & /api/state)
+      if (customTokenRef.current && localUserRef.current && activeRole) {
         syncingRef.current = true;
         setIsSyncing(true);
         try {
-          const syncedApi = await syncViaServerApi(interactive);
-          if (!syncedApi && interactive) {
-            setLastSyncMessage('Data tersimpan otomatis di perangkat (IndexedDB)');
-            setTimeout(() => setLastSyncMessage(null), 3000);
+          const ok = await syncViaServerApi(interactive, null, activeRole);
+          if (!ok && interactive) {
+            setLastSyncMessage('Gagal menyinkronkan ke server, data aman tersimpan lokal');
+            setTimeout(() => setLastSyncMessage(null), 3500);
           }
         } finally {
           syncingRef.current = false;
@@ -494,13 +929,25 @@ export function useGardenStore() {
         return;
       }
 
+      const currentUser = userRef.current;
+      if (!currentUser || !currentUser.emailVerified || !activeRole) {
+        if (interactive) {
+          setLastSyncMessage('Masuk akun terlebih dahulu untuk menyinkronkan data');
+          setTimeout(() => setLastSyncMessage(null), 3500);
+        }
+        return;
+      }
+
       syncingRef.current = true;
       setIsSyncing(true);
       try {
-        await ensureFirestoreSeeded(currentUser);
+        await ensureFirestoreSeeded(currentUser, activeRole);
         const queue = await readSyncQueue();
         if (queue.length > 0) {
           for (const item of queue) {
+            if (!canApplyServerMutation(activeRole, item.action, item.payload).allowed) {
+              continue;
+            }
             switch (item.action) {
               case 'ADD_PLANT': {
                 const plant = item.payload as PlantProfile;
@@ -514,11 +961,62 @@ export function useGardenStore() {
               }
               case 'ADD_JOURNAL': {
                 const journal = item.payload as DailyJournalEntry;
-                const docData = buildJournalDoc(journal, currentUser.uid);
+                const docData = buildJournalDoc(
+                  {
+                    ...journal,
+                    ...(activeRole === 'siswa'
+                      ? {groupId: normalizeGardenGroup(activeGroupIdRef.current)}
+                      : {}),
+                  },
+                  currentUser.uid,
+                );
                 try {
                   await setDoc(doc(db, 'journals', docData.id), docData);
                 } catch (err) {
                   handleFirestoreError(err, OperationType.CREATE, `journals/${docData.id}`);
+                }
+                break;
+              }
+              case 'UPDATE_JOURNAL': {
+                const journal = item.payload as Partial<DailyJournalEntry>;
+                if (!journal?.id) break;
+                const safeId = sanitizeId(journal.id, 'j');
+                const docRef = doc(db, 'journals', safeId);
+                try {
+                  await updateDoc(docRef, {
+                    ...(journal.stage && VALID_STAGES.has(journal.stage)
+                      ? {stage: journal.stage}
+                      : {}),
+                    ...(journal.weather ? {weather: journal.weather} : {}),
+                    ...(journal.activities ? {activities: journal.activities} : {}),
+                    ...(typeof journal.sample1Cm === 'number'
+                      ? {sample1Cm: clampNum(journal.sample1Cm, 0, 500, 0)}
+                      : {}),
+                    ...(typeof journal.sample2Cm === 'number'
+                      ? {sample2Cm: clampNum(journal.sample2Cm, 0, 500, 0)}
+                      : {}),
+                    ...(typeof journal.sample3Cm === 'number'
+                      ? {sample3Cm: clampNum(journal.sample3Cm, 0, 500, 0)}
+                      : {}),
+                    ...(typeof journal.leafCount === 'number'
+                      ? {leafCount: clampInt(journal.leafCount, 0, 500, 0)}
+                      : {}),
+                    ...(typeof journal.condition === 'string' && journal.condition.trim()
+                      ? {condition: journal.condition.trim().slice(0, 240)}
+                      : {}),
+                    ...(typeof journal.issueAndAction === 'string'
+                      ? {issueAndAction: journal.issueAndAction.slice(0, 600)}
+                      : {}),
+                    ...(typeof journal.documented === 'boolean'
+                      ? {documented: journal.documented}
+                      : {}),
+                    ...(journal.recorderName
+                      ? {recorderName: journal.recorderName.trim().slice(0, 120)}
+                      : {}),
+                    updatedAt: serverTimestamp(),
+                  });
+                } catch (err) {
+                  handleFirestoreError(err, OperationType.UPDATE, `journals/${safeId}`);
                 }
                 break;
               }
@@ -754,21 +1252,34 @@ export function useGardenStore() {
 
           await clearSyncQueue();
           setPendingCount(0);
-          setLastSyncMessage(`${queue.length} data tersinkron ke Firestore`);
+          const restoredCount = await reconcileLocalWithFirestore(currentUser, activeRole);
+          void syncViaServerApi(false, currentUser, activeRole);
+          setLastSyncMessage(
+            restoredCount > 0
+              ? `${queue.length + restoredCount} data tersinkron & diamankan ke Cloud`
+              : `${queue.length} data tersinkron ke Cloud`,
+          );
           setTimeout(() => setLastSyncMessage(null), 4000);
-        } else if (interactive) {
-          setLastSyncMessage('Data Firestore & lokal sudah mutakhir');
-          setTimeout(() => setLastSyncMessage(null), 3000);
+        } else {
+          const restoredCount = await reconcileLocalWithFirestore(currentUser, activeRole);
+          void syncViaServerApi(false, currentUser, activeRole);
+          if (restoredCount > 0) {
+            setLastSyncMessage(`${restoredCount} data lokal dipulihkan ke Cloud`);
+            setTimeout(() => setLastSyncMessage(null), 4000);
+          } else if (interactive) {
+            setLastSyncMessage('Data Cloud & lokal sudah mutakhir');
+            setTimeout(() => setLastSyncMessage(null), 3000);
+          }
         }
       } finally {
         syncingRef.current = false;
         setIsSyncing(false);
       }
     },
-    [ensureFirestoreSeeded, syncViaServerApi],
+    [ensureFirestoreSeeded, reconcileLocalWithFirestore, syncViaServerApi],
   );
 
-  // Hydrate offline IndexedDB immediately on startup
+  // Hydrate offline IndexedDB & localStorage backup immediately on startup, stripping legacy dummy records
   useEffect(() => {
     let active = true;
     (async () => {
@@ -776,13 +1287,16 @@ export function useGardenStore() {
       const queue = await readSyncQueue();
       if (!active) return;
       if (cached) {
-        const mergedCached: GardenState = {
-          ...cached,
-          picketSchedule: INITIAL_GARDEN_STATE.picketSchedule,
-        };
-        stateRef.current = mergedCached;
-        setState(mergedCached);
-        await writeOfflineState(mergedCached);
+        const sanitizedCached = stripDummyRecords(
+          {
+            ...cached,
+            picketSchedule: INITIAL_GARDEN_STATE.picketSchedule,
+          },
+          readDeletedIds(),
+        );
+        stateRef.current = sanitizedCached;
+        setState(sanitizedCached);
+        await writeOfflineState(sanitizedCached);
       } else {
         await writeOfflineState(INITIAL_GARDEN_STATE);
       }
@@ -794,19 +1308,301 @@ export function useGardenStore() {
     };
   }, []);
 
-  // Auth listener
+  const fetchAuthStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/status');
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = (await res.json()) as AuthStatus;
+        setAuthStatus(data);
+      }
+    } catch {
+      // keep existing status when offline
+    } finally {
+      setAuthStatusReady(true);
+    }
+  }, []);
+
+  const fetchLocalAccounts = useCallback(async () => {
+    if (userRoleRef.current !== 'admin') {
+      setLocalAccountsList([]);
+      return;
+    }
+    try {
+      const token = await getActiveBearerToken();
+      if (!token) return;
+      const res = await fetch('/api/accounts', {
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = (await res.json()) as {accounts?: LocalAccountSummary[]};
+        if (Array.isArray(data.accounts)) {
+          setLocalAccountsList(data.accounts);
+        }
+      }
+    } catch {
+      // offline or unavailable
+    }
+  }, [getActiveBearerToken]);
+
+  const fetchAuditLogs = useCallback(async () => {
+    const r = userRoleRef.current;
+    if (!r || r === 'siswa') {
+      setAuditLogs([]);
+      return;
+    }
+    try {
+      const token = await getActiveBearerToken();
+      if (!token) return;
+      const res = await fetch('/api/audit-logs', {
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = (await res.json()) as {logs?: AuditLogEntry[]};
+        if (Array.isArray(data.logs)) {
+          setAuditLogs(data.logs);
+        }
+      }
+    } catch {
+      // offline
+    }
+  }, [getActiveBearerToken]);
+
+  const fetchSupervisorNotes = useCallback(async () => {
+    if (!userRoleRef.current) {
+      setSupervisorNotes([]);
+      return;
+    }
+    try {
+      const token = await getActiveBearerToken();
+      if (!token) return;
+      const res = await fetch('/api/supervisor-notes', {
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = (await res.json()) as {notes?: SupervisorNote[]};
+        if (Array.isArray(data.notes)) {
+          setSupervisorNotes(data.notes);
+        }
+      }
+    } catch {
+      // offline
+    }
+  }, [getActiveBearerToken]);
+
+  const fetchStudentGroups = useCallback(async () => {
+    const r = userRoleRef.current;
+    if (!r || r === 'siswa') {
+      setStudentGroupsList([]);
+      return;
+    }
+    try {
+      const token = await getActiveBearerToken();
+      if (!token) return;
+      const res = await fetch('/api/operational/student-groups', {
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = (await res.json()) as {students?: StudentGroupDirectoryEntry[]};
+        if (Array.isArray(data.students)) {
+          setStudentGroupsList(data.students);
+        }
+      }
+    } catch {
+      // offline
+    }
+  }, [getActiveBearerToken]);
+
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+    void fetchAuthStatus();
+  }, [fetchAuthStatus]);
+
+  // Auth listener & RBAC Role Resolution (Google Auth)
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       userRef.current = firebaseUser;
       setUser(firebaseUser);
-      setAuthLoading(false);
+      setFirebaseAuthReady(true);
+
+      if (!firebaseUser || !firebaseUser.emailVerified) {
+        if (!localUserRef.current) {
+          userRoleRef.current = null;
+          setUserRole(null);
+          setRoleResolvedUid(null);
+          setRoleLoading(false);
+          setUserRolesList([]);
+          setRoleInvitesList([]);
+        }
+        return;
+      }
+
+      // Google login supersedes any local session
+      if (customTokenRef.current) {
+        customTokenRef.current = null;
+        localUserRef.current = null;
+        setLocalUser(null);
+      }
+
+      setRoleLoading(true);
+      setAuthError(null);
+      try {
+        const emailLower = (firebaseUser.email || '').trim().toLowerCase();
+        const roleDocRef = doc(db, 'userRoles', firebaseUser.uid);
+        let roleSnap;
+        try {
+          roleSnap = await getDoc(roleDocRef);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, `userRoles/${firebaseUser.uid}`);
+        }
+
+        let resolved: UserRole = 'siswa';
+        let resolvedGroup: GardenGroup | undefined;
+        if (emailLower === BOOTSTRAP_ADMIN_EMAIL) {
+          resolved = 'admin';
+          if (!roleSnap.exists() || roleSnap.data().role !== 'admin') {
+            try {
+              if (roleSnap.exists()) {
+                await updateDoc(roleDocRef, {
+                  role: 'admin',
+                  jabatan: 'Administrator Teknis Aplikasi',
+                  assignedByUid: firebaseUser.uid,
+                  updatedAt: serverTimestamp(),
+                });
+              } else {
+                await setDoc(roleDocRef, {
+                  uid: firebaseUser.uid,
+                  displayName: (
+                    firebaseUser.displayName ||
+                    emailLower.split('@')[0] ||
+                    'Admin'
+                  ).slice(0, 120),
+                  role: 'admin',
+                  jabatan: 'Administrator Teknis Aplikasi',
+                  assignedByUid: firebaseUser.uid,
+                  isClubShared: true,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            } catch (err) {
+              handleFirestoreError(err, OperationType.WRITE, `userRoles/${firebaseUser.uid}`);
+            }
+          }
+        } else if (roleSnap.exists() && isValidUserRole(roleSnap.data().role)) {
+          resolved = roleSnap.data().role;
+          if (resolved === 'siswa') {
+            resolvedGroup = normalizeGardenGroup(roleSnap.data().groupId);
+          }
+        } else {
+          let inviteData: Partial<RoleInviteRecord> | null = null;
+          if (emailLower) {
+            try {
+              const inviteSnap = await getDoc(doc(db, 'roleInvites', emailLower));
+              if (inviteSnap.exists()) {
+                inviteData = inviteSnap.data() as Partial<RoleInviteRecord>;
+              }
+            } catch (err) {
+              handleFirestoreError(err, OperationType.GET, `roleInvites/${emailLower}`);
+            }
+          }
+          resolved =
+            inviteData && isValidUserRole(inviteData.role) ? inviteData.role : 'siswa';
+          if (resolved === 'siswa') {
+            resolvedGroup = normalizeGardenGroup(inviteData?.groupId);
+          }
+          try {
+            await setDoc(roleDocRef, {
+              uid: firebaseUser.uid,
+              displayName: (
+                inviteData?.displayName ||
+                firebaseUser.displayName ||
+                emailLower.split('@')[0] ||
+                'Anggota IRMA'
+              ).slice(0, 120),
+              role: resolved,
+              ...(inviteData?.jabatan ? {jabatan: String(inviteData.jabatan).slice(0, 120)} : {}),
+              ...(resolvedGroup ? {groupId: resolvedGroup} : {}),
+              assignedByUid: inviteData?.assignedByUid || firebaseUser.uid,
+              isClubShared: true,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch (err) {
+            handleFirestoreError(err, OperationType.CREATE, `userRoles/${firebaseUser.uid}`);
+          }
+        }
+
+        if (userRef.current?.uid !== firebaseUser.uid) return;
+        userRoleRef.current = resolved;
+        activeGroupIdRef.current = resolvedGroup;
+        setUserRole(resolved);
+        setActiveGroupId(resolvedGroup);
+        setRoleResolvedUid(firebaseUser.uid);
+
+        // Keep server RBAC directory aligned with verified session
+        try {
+          const token = await firebaseUser.getIdToken();
+          await fetch('/api/roles', {headers: {Authorization: `Bearer ${token}`}});
+        } catch {
+          // Offline or API optional when running purely static
+        }
+      } catch (err) {
+        console.error('RBAC resolution error:', err);
+        setAuthError(
+          err instanceof Error
+            ? 'Gagal memuat hak akses pengguna. Coba muat ulang atau login kembali.'
+            : 'Gagal memuat hak akses pengguna.',
+        );
+      } finally {
+        setRoleLoading(false);
+      }
     });
     return () => unsub();
   }, []);
 
+  // Load governance directories (accounts, audit log, supervisor notes, student groups) when authenticated
+  useEffect(() => {
+    if (!hydrated || authLoading || !userRole || !isOnline) {
+      if (!userRole) {
+        setLocalAccountsList([]);
+        setAuditLogs([]);
+        setSupervisorNotes([]);
+        setStudentGroupsList([]);
+      }
+      return;
+    }
+    void fetchSupervisorNotes();
+    if (userRole === 'admin') {
+      void fetchLocalAccounts();
+    } else {
+      setLocalAccountsList([]);
+    }
+    if (userRole !== 'siswa') {
+      void fetchAuditLogs();
+      void fetchStudentGroups();
+    } else {
+      setAuditLogs([]);
+      setStudentGroupsList([]);
+    }
+  }, [
+    hydrated,
+    authLoading,
+    userRole,
+    authMode,
+    isOnline,
+    fetchLocalAccounts,
+    fetchAuditLogs,
+    fetchSupervisorNotes,
+    fetchStudentGroups,
+  ]);
+
   // Public listener for QR plant encyclopedia (allowed without auth by rules)
   useEffect(() => {
-    if (!hydrated || !isOnline) return;
+    if (!hydrated || !isOnline || localUser) return;
     const plantsQuery = query(collection(db, 'plants'), where('isPublic', '==', true));
     const unsub = onSnapshot(
       plantsQuery,
@@ -841,18 +1637,85 @@ export function useGardenStore() {
       },
     );
     return () => unsub();
-  }, [hydrated, isOnline, updateLocalState]);
+  }, [hydrated, isOnline, localUser, updateLocalState]);
 
-  // Automatic JSON API sync when online without active Firebase Auth session
+  // Admin-only listeners for userRoles and roleInvites
   useEffect(() => {
-    if (!hydrated || authLoading || !isOnline) return;
-    if (user && user.emailVerified) return;
-    void syncNow(false);
-  }, [hydrated, authLoading, user, isOnline, syncNow]);
+    if (
+      !hydrated ||
+      authLoading ||
+      !user ||
+      !user.emailVerified ||
+      roleResolvedUid !== user.uid ||
+      userRole !== 'admin' ||
+      !isOnline
+    ) {
+      return;
+    }
 
-  // Authenticated Firestore realtime sync + seed + queue flush
+    const unsubUsers = onSnapshot(
+      collection(db, 'userRoles'),
+      (snap) => {
+        const list: UserRoleRecord[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              uid: String(data.uid || d.id),
+              displayName: String(data.displayName || 'Pengguna'),
+              role: isValidUserRole(data.role) ? data.role : 'siswa',
+              ...(data.jabatan ? {jabatan: String(data.jabatan)} : {}),
+              assignedByUid: String(data.assignedByUid || ''),
+              createdAt: toIsoString(data.createdAt, ''),
+              updatedAt: toIsoString(data.updatedAt, new Date().toISOString()),
+            } as UserRoleRecord;
+          })
+          .sort((a, b) => a.displayName.localeCompare(b.displayName));
+        setUserRolesList(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'userRoles'),
+    );
+
+    const unsubInvites = onSnapshot(
+      collection(db, 'roleInvites'),
+      (snap) => {
+        const list: RoleInviteRecord[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              email: String(data.email || d.id),
+              displayName: String(data.displayName || d.id),
+              role: isValidUserRole(data.role) ? data.role : 'siswa',
+              ...(data.jabatan ? {jabatan: String(data.jabatan)} : {}),
+              assignedByUid: String(data.assignedByUid || ''),
+              createdAt: toIsoString(data.createdAt, ''),
+              updatedAt: toIsoString(data.updatedAt, new Date().toISOString()),
+            } as RoleInviteRecord;
+          })
+          .sort((a, b) => a.email.localeCompare(b.email));
+        setRoleInvitesList(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'roleInvites'),
+    );
+
+    return () => {
+      unsubUsers();
+      unsubInvites();
+    };
+  }, [hydrated, authLoading, user, roleResolvedUid, userRole, isOnline]);
+
+  // Authenticated Firestore realtime sync + seed + queue flush (runs ONLY after role is resolved)
   useEffect(() => {
-    if (!hydrated || authLoading || !user || !user.emailVerified || !isOnline) return;
+    if (
+      !hydrated ||
+      authLoading ||
+      !user ||
+      !user.emailVerified ||
+      roleResolvedUid !== user.uid ||
+      !userRole ||
+      !isOnline
+    ) {
+      return;
+    }
 
     let active = true;
     const unsubs: (() => void)[] = [];
@@ -866,6 +1729,7 @@ export function useGardenStore() {
           query(collection(db, 'journals'), where('isClubShared', '==', true)),
           (snap) => {
             if (snap.empty && seededUidRef.current !== user.uid) return;
+            const deleted = readDeletedIds();
             const journals: DailyJournalEntry[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -895,8 +1759,18 @@ export function useGardenStore() {
                   ...(data.photoId ? {photoId: String(data.photoId)} : {}),
                   supervisorInitials: String(data.supervisorInitials || ''),
                   ...(data.recorderName ? {recorderName: String(data.recorderName)} : {}),
+                  ...(data.groupId ? {groupId: String(data.groupId)} : {}),
+                  ...(data.authorUid ? {authorUid: String(data.authorUid)} : {}),
                   createdAt: toIsoString(data.createdAt, new Date().toISOString()),
                 } as DailyJournalEntry;
+              })
+              .filter((j) => {
+                if (isDummyRecordId('journals', j.id) || deleted.journals.includes(j.id)) return false;
+                if (userRole === 'siswa' && activeGroupIdRef.current) {
+                  if (j.groupId) return j.groupId === activeGroupIdRef.current;
+                  if (j.authorUid && j.authorUid !== user.uid) return false;
+                }
+                return true;
               })
               .sort((a, b) => a.date.localeCompare(b.date));
             void updateLocalState((prev) => ({...prev, journals}));
@@ -936,6 +1810,7 @@ export function useGardenStore() {
           query(collection(db, 'harvests'), where('isClubShared', '==', true)),
           (snap) => {
             if (snap.empty && seededUidRef.current !== user.uid) return;
+            const deleted = readDeletedIds();
             const harvests: HarvestRecord[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -952,7 +1827,17 @@ export function useGardenStore() {
                   utilization: data.utilization || 'Dijual',
                   officer: String(data.officer || ''),
                   notes: String(data.notes || ''),
+                  ...(data.groupId ? {groupId: String(data.groupId)} : {}),
+                  ...(data.authorUid ? {authorUid: String(data.authorUid)} : {}),
                 } as HarvestRecord;
+              })
+              .filter((h) => {
+                if (isDummyRecordId('harvests', h.id) || deleted.harvests.includes(h.id)) return false;
+                if (userRole === 'siswa' && activeGroupIdRef.current) {
+                  if (h.groupId) return h.groupId === activeGroupIdRef.current;
+                  if (h.authorUid && h.authorUid !== user.uid) return false;
+                }
+                return true;
               })
               .sort((a, b) => b.date.localeCompare(a.date));
             void updateLocalState((prev) => ({...prev, harvests}));
@@ -966,6 +1851,7 @@ export function useGardenStore() {
           query(collection(db, 'finances'), where('isClubShared', '==', true)),
           (snap) => {
             if (snap.empty && seededUidRef.current !== user.uid) return;
+            const deleted = readDeletedIds();
             const finances: FinanceRecord[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -980,6 +1866,7 @@ export function useGardenStore() {
                   treasurerInitials: String(data.treasurerInitials || ''),
                 } as FinanceRecord;
               })
+              .filter((f) => !isDummyRecordId('finances', f.id) && !deleted.finances.includes(f.id))
               .sort((a, b) => a.date.localeCompare(b.date));
             void updateLocalState((prev) => ({...prev, finances}));
           },
@@ -992,6 +1879,7 @@ export function useGardenStore() {
           query(collection(db, 'photos'), where('isClubShared', '==', true)),
           (snap) => {
             if (snap.empty && seededUidRef.current !== user.uid) return;
+            const deleted = readDeletedIds();
             const photos: PhotoDocRecord[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -1006,7 +1894,17 @@ export function useGardenStore() {
                   imageUrl: String(data.imageUrl || ''),
                   instagramUrl: String(data.instagramUrl || ''),
                   verifiedByAdvisor: Boolean(data.verifiedByAdvisor),
+                  ...(data.groupId ? {groupId: String(data.groupId)} : {}),
+                  ...(data.authorUid ? {authorUid: String(data.authorUid)} : {}),
                 } as PhotoDocRecord;
+              })
+              .filter((p) => {
+                if (isDummyRecordId('photos', p.id) || deleted.photos.includes(p.id)) return false;
+                if (userRole === 'siswa' && activeGroupIdRef.current) {
+                  if (p.groupId) return p.groupId === activeGroupIdRef.current;
+                  if (p.authorUid && p.authorUid !== user.uid) return false;
+                }
+                return true;
               })
               .sort((a, b) => b.date.localeCompare(a.date));
             void updateLocalState((prev) => ({...prev, photos}));
@@ -1020,6 +1918,7 @@ export function useGardenStore() {
           query(collection(db, 'weeklyReports'), where('isClubShared', '==', true)),
           (snap) => {
             if (snap.empty && seededUidRef.current !== user.uid) return;
+            const deleted = readDeletedIds();
             const weeklyReports: WeeklyReportLog[] = snap.docs
               .map((d) => {
                 const data = d.data();
@@ -1033,7 +1932,19 @@ export function useGardenStore() {
                   summaryText: String(data.summaryText || ''),
                   sentVia: String(data.sentVia || ''),
                   sentAt: String(data.sentAt || ''),
+                  ...(data.groupId ? {groupId: String(data.groupId)} : {}),
+                  ...(data.authorUid ? {authorUid: String(data.authorUid)} : {}),
                 } as WeeklyReportLog;
+              })
+              .filter((w) => {
+                if (isDummyRecordId('weeklyReports', w.id) || deleted.weeklyReports.includes(w.id)) {
+                  return false;
+                }
+                if (userRole === 'siswa' && activeGroupIdRef.current) {
+                  if (w.groupId) return w.groupId === activeGroupIdRef.current;
+                  if (w.authorUid && w.authorUid !== user.uid) return false;
+                }
+                return true;
               })
               .sort((a, b) => b.sentAt.localeCompare(a.sentAt));
             void updateLocalState((prev) => ({...prev, weeklyReports}));
@@ -1065,7 +1976,7 @@ export function useGardenStore() {
       active = false;
       unsubs.forEach((u) => u());
     };
-  }, [hydrated, authLoading, user, isOnline, syncNow, updateLocalState]);
+  }, [hydrated, authLoading, user, roleResolvedUid, userRole, isOnline, syncNow, updateLocalState]);
 
   const commitMutation = useCallback(
     async (
@@ -1073,6 +1984,17 @@ export function useGardenStore() {
       payload: unknown,
       updater: (prev: GardenState) => GardenState,
     ) => {
+      const currentRole = userRoleRef.current;
+      if (!currentRole) {
+        setAuthError('Silakan masuk akun terlebih dahulu.');
+        return;
+      }
+      const check = canApplyServerMutation(currentRole, action, payload);
+      if (!check.allowed) {
+        setAuthError(check.reason || 'Anda tidak memiliki izin untuk aksi ini.');
+        return;
+      }
+
       await updateLocalState(updater);
 
       const mutation: SyncMutation = {
@@ -1087,16 +2009,63 @@ export function useGardenStore() {
 
       if (navigator.onLine) {
         await syncNow(false);
+        if (currentRole !== 'siswa') {
+          void fetchAuditLogs();
+        }
       }
     },
-    [syncNow, updateLocalState],
+    [fetchAuditLogs, syncNow, updateLocalState],
   );
 
   const addJournal = useCallback(
     async (entry: DailyJournalEntry) => {
-      await commitMutation('ADD_JOURNAL', entry, (prev) => ({
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canCreateJournal) return;
+      const safeEntry: DailyJournalEntry = {
+        ...entry,
+        supervisorInitials: '',
+        groupId: activeGroupIdRef.current || DEFAULT_STUDENT_GROUP,
+        authorUid: localUserRef.current?.uid ?? userRef.current?.uid,
+      };
+      await commitMutation('ADD_JOURNAL', safeEntry, (prev) => ({
         ...prev,
-        journals: [...prev.journals, entry].sort((a, b) => a.date.localeCompare(b.date)),
+        journals: [...prev.journals, safeEntry].sort((a, b) => a.date.localeCompare(b.date)),
+      }));
+    },
+    [commitMutation],
+  );
+
+  const editJournal = useCallback(
+    async (updated: DailyJournalEntry) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canEditOwnJournal) {
+        setAuthError('Hanya Siswa yang dapat memperbaiki jurnal kelompoknya sebelum diverifikasi Pembina.');
+        return;
+      }
+      const existing = stateRef.current.journals.find((j) => j.id === updated.id);
+      if (!existing) return;
+      if (existing.supervisorInitials && existing.supervisorInitials.trim().length > 0) {
+        setAuthError('Jurnal ini sudah diparaf Pembina sehingga terkunci dan tidak dapat diubah.');
+        return;
+      }
+      const safeUpdated: DailyJournalEntry = {
+        ...existing,
+        stage: updated.stage,
+        weather: updated.weather,
+        activities: updated.activities,
+        sample1Cm: updated.sample1Cm,
+        sample2Cm: updated.sample2Cm,
+        sample3Cm: updated.sample3Cm,
+        leafCount: updated.leafCount,
+        condition: updated.condition,
+        issueAndAction: updated.issueAndAction,
+        documented: updated.documented,
+        recorderName: updated.recorderName,
+        supervisorInitials: '',
+      };
+      await commitMutation('UPDATE_JOURNAL', safeUpdated, (prev) => ({
+        ...prev,
+        journals: prev.journals.map((j) => (j.id === safeUpdated.id ? safeUpdated : j)),
       }));
     },
     [commitMutation],
@@ -1104,6 +2073,9 @@ export function useGardenStore() {
 
   const deleteJournal = useCallback(
     async (id: string) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canDeleteJournalOrPhoto) return;
+      markIdDeleted('journals', id);
       await commitMutation('DELETE_JOURNAL', {id}, (prev) => ({
         ...prev,
         journals: prev.journals.filter((j) => j.id !== id),
@@ -1114,6 +2086,8 @@ export function useGardenStore() {
 
   const toggleJournalParaf = useCallback(
     async (id: string) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canParafJournal) return;
       const target = stateRef.current.journals.find((j) => j.id === id);
       if (!target) return;
       const nextInitials = target.supervisorInitials ? '' : 'DS';
@@ -1133,6 +2107,8 @@ export function useGardenStore() {
 
   const toggleReminder = useCallback(
     async (id: string) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canToggleReminder) return;
       const target = stateRef.current.careReminders.find((r) => r.id === id);
       if (!target) return;
       const completedToday = !target.completedToday;
@@ -1149,7 +2125,8 @@ export function useGardenStore() {
 
   const completeRemindersByTypes = useCallback(
     async (types: CareTaskReminder['type'][]) => {
-      if (types.length === 0) return;
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canToggleReminder || types.length === 0) return;
       const targets = stateRef.current.careReminders.filter(
         (r) => types.includes(r.type) && !r.completedToday,
       );
@@ -1173,11 +2150,20 @@ export function useGardenStore() {
 
   const addHarvest = useCallback(
     async (harvest: HarvestRecord, autoIncomeRupiah?: number) => {
-      await commitMutation('ADD_HARVEST', harvest, (prev) => ({
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canCreateHarvest) return;
+      const currentUid = localUserRef.current?.uid ?? userRef.current?.uid;
+      const safeHarvest: HarvestRecord = {...harvest, authorUid: currentUid};
+      await commitMutation('ADD_HARVEST', safeHarvest, (prev) => ({
         ...prev,
-        harvests: [harvest, ...prev.harvests],
+        harvests: [safeHarvest, ...prev.harvests],
       }));
-      if (harvest.utilization === 'Dijual' && autoIncomeRupiah && autoIncomeRupiah > 0) {
+      if (
+        perms.canCreateFinance &&
+        harvest.utilization === 'Dijual' &&
+        autoIncomeRupiah &&
+        autoIncomeRupiah > 0
+      ) {
         const fin: FinanceRecord = {
           id: `f-${Date.now()}`,
           date: harvest.date,
@@ -1187,6 +2173,7 @@ export function useGardenStore() {
           income: autoIncomeRupiah,
           expense: 0,
           treasurerInitials: 'AUTO',
+          authorUid: currentUid,
         };
         await commitMutation('ADD_FINANCE', fin, (prev) => ({
           ...prev,
@@ -1199,6 +2186,9 @@ export function useGardenStore() {
 
   const deleteHarvest = useCallback(
     async (id: string) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canDeleteHarvestOrFinance) return;
+      markIdDeleted('harvests', id);
       await commitMutation('DELETE_HARVEST', {id}, (prev) => ({
         ...prev,
         harvests: prev.harvests.filter((h) => h.id !== id),
@@ -1209,9 +2199,15 @@ export function useGardenStore() {
 
   const addFinance = useCallback(
     async (fin: FinanceRecord) => {
-      await commitMutation('ADD_FINANCE', fin, (prev) => ({
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canCreateFinance) return;
+      const safeFin: FinanceRecord = {
+        ...fin,
+        authorUid: localUserRef.current?.uid ?? userRef.current?.uid,
+      };
+      await commitMutation('ADD_FINANCE', safeFin, (prev) => ({
         ...prev,
-        finances: [...prev.finances, fin],
+        finances: [...prev.finances, safeFin],
       }));
     },
     [commitMutation],
@@ -1219,6 +2215,9 @@ export function useGardenStore() {
 
   const deleteFinance = useCallback(
     async (id: string) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canDeleteHarvestOrFinance) return;
+      markIdDeleted('finances', id);
       await commitMutation('DELETE_FINANCE', {id}, (prev) => ({
         ...prev,
         finances: prev.finances.filter((f) => f.id !== id),
@@ -1229,9 +2228,17 @@ export function useGardenStore() {
 
   const addPhoto = useCallback(
     async (photo: PhotoDocRecord) => {
-      await commitMutation('ADD_PHOTO', photo, (prev) => ({
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canCreateJournal) return;
+      const safePhoto: PhotoDocRecord = {
+        ...photo,
+        verifiedByAdvisor: false,
+        groupId: activeGroupIdRef.current || DEFAULT_STUDENT_GROUP,
+        authorUid: localUserRef.current?.uid ?? userRef.current?.uid,
+      };
+      await commitMutation('ADD_PHOTO', safePhoto, (prev) => ({
         ...prev,
-        photos: [photo, ...prev.photos],
+        photos: [safePhoto, ...prev.photos],
       }));
     },
     [commitMutation],
@@ -1239,6 +2246,9 @@ export function useGardenStore() {
 
   const deletePhoto = useCallback(
     async (id: string) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canDeleteJournalOrPhoto) return;
+      markIdDeleted('photos', id);
       await commitMutation('DELETE_PHOTO', {id}, (prev) => ({
         ...prev,
         photos: prev.photos.filter((p) => p.id !== id),
@@ -1249,6 +2259,8 @@ export function useGardenStore() {
 
   const togglePhotoVerified = useCallback(
     async (id: string) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canVerifyPhoto) return;
       const target = stateRef.current.photos.find((p) => p.id === id);
       if (!target) return;
       const nextVerified = !target.verifiedByAdvisor;
@@ -1268,6 +2280,8 @@ export function useGardenStore() {
 
   const addPlant = useCallback(
     async (plant: PlantProfile) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canManagePlants) return;
       await commitMutation('ADD_PLANT', plant, (prev) => ({
         ...prev,
         plants: [...prev.plants, plant],
@@ -1278,9 +2292,18 @@ export function useGardenStore() {
 
   const logWeeklyReport = useCallback(
     async (report: WeeklyReportLog) => {
-      await commitMutation('LOG_WEEKLY_REPORT', report, (prev) => ({
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canLogWeeklyReport) return;
+      const safeReport: WeeklyReportLog = {
+        ...report,
+        ...(userRoleRef.current === 'siswa'
+          ? {groupId: activeGroupIdRef.current || DEFAULT_STUDENT_GROUP}
+          : {}),
+        authorUid: localUserRef.current?.uid ?? userRef.current?.uid,
+      };
+      await commitMutation('LOG_WEEKLY_REPORT', safeReport, (prev) => ({
         ...prev,
-        weeklyReports: [report, ...prev.weeklyReports],
+        weeklyReports: [safeReport, ...prev.weeklyReports],
       }));
     },
     [commitMutation],
@@ -1288,6 +2311,9 @@ export function useGardenStore() {
 
   const deleteWeeklyReport = useCallback(
     async (id: string) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canDeleteWeeklyReport) return;
+      markIdDeleted('weeklyReports', id);
       await commitMutation('DELETE_WEEKLY_REPORT', {id}, (prev) => ({
         ...prev,
         weeklyReports: prev.weeklyReports.filter((r) => r.id !== id),
@@ -1298,6 +2324,8 @@ export function useGardenStore() {
 
   const updateCycleReflection = useCallback(
     async (reflection: CycleReflection) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canEditReflection) return;
       await commitMutation('UPDATE_REFLECTION', reflection, (prev) => ({
         ...prev,
         cycleReflection: reflection,
@@ -1308,6 +2336,8 @@ export function useGardenStore() {
 
   const updateNotificationSettings = useCallback(
     async (settings: NotificationSettings) => {
+      const perms = getPermissionsForRole(userRoleRef.current);
+      if (!perms.canEditScheduleSettings) return;
       await commitMutation('UPDATE_NOTIF_SETTINGS', settings, (prev) => ({
         ...prev,
         notificationSettings: settings,
@@ -1316,16 +2346,564 @@ export function useGardenStore() {
     [commitMutation],
   );
 
+  const setupInitialPasswords = useCallback(
+    async (passwords: Record<UserRole, string>, membersPassword?: string) => {
+      setAuthError(null);
+      const res = await fetch('/api/auth/setup', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          passwords,
+          ...(membersPassword && membersPassword.length > 0 ? {membersPassword} : {}),
+        }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json')
+        ? ((await res.json()) as {error?: string; status?: AuthStatus})
+        : {};
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal mengaktifkan password awal.');
+      }
+      if (data.status) {
+        setAuthStatus(data.status);
+      } else {
+        await fetchAuthStatus();
+      }
+    },
+    [fetchAuthStatus],
+  );
+
+  const loginWithPassword = useCallback(
+    async (username: string, password: string) => {
+      setAuthError(null);
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({username, password}),
+      });
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json')
+        ? ((await res.json()) as {token?: string; user?: LocalAuthUser; error?: string})
+        : {};
+      if (!res.ok || !data.token || !data.user) {
+        throw new Error(data.error || 'Username atau password tidak sesuai.');
+      }
+      if (userRef.current) {
+        await signOutUser();
+      }
+      const nextGroup =
+        data.user.role === 'siswa' ? normalizeGardenGroup(data.user.groupId) : undefined;
+      customTokenRef.current = data.token;
+      localUserRef.current = {...data.user, ...(nextGroup ? {groupId: nextGroup} : {})};
+      userRoleRef.current = data.user.role;
+      activeGroupIdRef.current = nextGroup;
+      setLocalUser(localUserRef.current);
+      setUserRole(data.user.role);
+      setActiveGroupId(nextGroup);
+      setRoleResolvedUid(data.user.uid);
+      setRoleLoading(false);
+      await syncViaServerApi(false, null, data.user.role);
+      void fetchSupervisorNotes();
+      if (data.user.role === 'admin') {
+        await fetchLocalAccounts();
+      }
+      if (data.user.role !== 'siswa') {
+        void fetchAuditLogs();
+        void fetchStudentGroups();
+      }
+    },
+    [
+      fetchAuditLogs,
+      fetchLocalAccounts,
+      fetchStudentGroups,
+      fetchSupervisorNotes,
+      syncViaServerApi,
+    ],
+  );
+
+  const upsertLocalAccount = useCallback(
+    async (input: {
+      username: string;
+      displayName: string;
+      role: UserRole;
+      jabatan?: string;
+      groupId?: string;
+      password?: string;
+    }) => {
+      if (userRoleRef.current !== 'admin') {
+        throw new Error('Hanya Admin (Pengelola) yang dapat mengelola akun.');
+      }
+      const token = await getActiveBearerToken();
+      if (!token) throw new Error('Sesi Admin tidak ditemukan.');
+      const res = await fetch('/api/accounts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(input),
+      });
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json')
+        ? ((await res.json()) as {error?: string})
+        : {};
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal menyimpan akun pengguna.');
+      }
+      await fetchLocalAccounts();
+      await fetchAuthStatus();
+      void fetchAuditLogs();
+    },
+    [fetchAuditLogs, fetchAuthStatus, fetchLocalAccounts, getActiveBearerToken],
+  );
+
+  const deleteLocalAccount = useCallback(
+    async (username: string) => {
+      if (userRoleRef.current !== 'admin') {
+        throw new Error('Hanya Admin Sistem yang dapat menghapus akun.');
+      }
+      const token = await getActiveBearerToken();
+      if (!token) throw new Error('Sesi Admin tidak ditemukan.');
+      const res = await fetch(`/api/accounts?username=${encodeURIComponent(username)}`, {
+        method: 'DELETE',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json')
+        ? ((await res.json()) as {error?: string})
+        : {};
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal menghapus akun pengguna.');
+      }
+      await fetchLocalAccounts();
+      await fetchAuthStatus();
+      void fetchAuditLogs();
+    },
+    [fetchAuditLogs, fetchAuthStatus, fetchLocalAccounts, getActiveBearerToken],
+  );
+
+  const provisionAllMemberAccounts = useCallback(
+    async (
+      initialPassword: string,
+      overwriteExisting = false,
+    ): Promise<{createdCount: number; updatedCount: number; skippedCount: number}> => {
+      if (userRoleRef.current !== 'admin') {
+        throw new Error('Hanya Admin Sistem yang dapat mengaktivasi akun seluruh anggota piket.');
+      }
+      const token = await getActiveBearerToken();
+      if (!token) throw new Error('Sesi Admin tidak ditemukan.');
+      const res = await fetch('/api/accounts/provision-members', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({initialPassword, overwriteExisting}),
+      });
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json')
+        ? ((await res.json()) as {
+            error?: string;
+            createdCount?: number;
+            updatedCount?: number;
+            skippedCount?: number;
+          })
+        : {};
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal mengaktivasi akun seluruh anggota piket.');
+      }
+      await fetchLocalAccounts();
+      await fetchStudentGroups();
+      await fetchAuthStatus();
+      void fetchAuditLogs();
+      return {
+        createdCount: data.createdCount ?? 0,
+        updatedCount: data.updatedCount ?? 0,
+        skippedCount: data.skippedCount ?? 0,
+      };
+    },
+    [
+      fetchAuditLogs,
+      fetchAuthStatus,
+      fetchLocalAccounts,
+      fetchStudentGroups,
+      getActiveBearerToken,
+    ],
+  );
+
+  const addSupervisorNote = useCallback(
+    async (input: {targetArea: string; content: string; noteType?: SupervisorNoteType}) => {
+      const r = userRoleRef.current;
+      if (r !== 'wakasek' && r !== 'kepsek') {
+        throw new Error(
+          'Hanya Wakasek (catatan monitoring) dan Kepala Sekolah (arahan evaluasi) yang dapat mengirim catatan ini.',
+        );
+      }
+      const token = await getActiveBearerToken();
+      if (!token) throw new Error('Sesi tidak ditemukan.');
+      const res = await fetch('/api/supervisor-notes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          noteType: input.noteType ?? (r === 'wakasek' ? 'monitoring' : 'evaluasi'),
+          targetArea: input.targetArea,
+          content: input.content,
+        }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json')
+        ? ((await res.json()) as {notes?: SupervisorNote[]; error?: string})
+        : {};
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal menyimpan catatan pengawasan.');
+      }
+      if (Array.isArray(data.notes)) {
+        setSupervisorNotes(data.notes);
+      } else {
+        await fetchSupervisorNotes();
+      }
+      void fetchAuditLogs();
+    },
+    [fetchAuditLogs, fetchSupervisorNotes, getActiveBearerToken],
+  );
+
+  const assignStudentGroup = useCallback(
+    async (key: string, groupId: GardenGroup) => {
+      if (userRoleRef.current !== 'pembina') {
+        throw new Error(
+          'Pemisahan kewenangan: Pengelolaan kelompok piket siswa hanya dapat dilakukan oleh Pembina.',
+        );
+      }
+      const token = await getActiveBearerToken();
+      if (!token) throw new Error('Sesi Pembina tidak ditemukan.');
+      const res = await fetch('/api/operational/student-groups', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({key, groupId}),
+      });
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json')
+        ? ((await res.json()) as {error?: string})
+        : {};
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal menetapkan kelompok piket siswa.');
+      }
+      if (userRef.current && userRef.current.emailVerified && key.length > 10) {
+        try {
+          await updateDoc(doc(db, 'userRoles', key), {
+            groupId,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Only applies if key is a Firebase UID
+        }
+      }
+      await fetchStudentGroups();
+      void fetchAuditLogs();
+    },
+    [fetchAuditLogs, fetchStudentGroups, getActiveBearerToken],
+  );
+
+  const downloadAdminBackup = useCallback(async () => {
+    if (userRoleRef.current !== 'admin') {
+      throw new Error('Hanya Admin Sistem yang dapat mengekspor backup teknis.');
+    }
+    const token = await getActiveBearerToken();
+    if (!token) throw new Error('Sesi Admin tidak ditemukan.');
+    const res = await fetch('/api/admin/backup', {
+      headers: {Authorization: `Bearer ${token}`},
+    });
+    const ct = res.headers.get('content-type') || '';
+    const data = ct.includes('application/json')
+      ? ((await res.json()) as Record<string, unknown> & {error?: string})
+      : {};
+    if (!res.ok) {
+      throw new Error(data.error || 'Gagal mengekspor cadangan sistem.');
+    }
+    void fetchAuditLogs();
+    return data;
+  }, [fetchAuditLogs, getActiveBearerToken]);
+
+  const executeEmergencyRestore = useCallback(
+    async (reason: string, backup: unknown) => {
+      if (userRoleRef.current !== 'admin') {
+        throw new Error('Hanya Admin Sistem yang dapat menjalankan pemulihan teknis darurat.');
+      }
+      const token = await getActiveBearerToken();
+      if (!token) throw new Error('Sesi Admin tidak ditemukan.');
+      const res = await fetch('/api/admin/restore', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({reason, backup}),
+      });
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json')
+        ? ((await res.json()) as {error?: string; state?: GardenState})
+        : {};
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal menjalankan pemulihan teknis darurat.');
+      }
+      if (data.state && Array.isArray(data.state.plants)) {
+        stateRef.current = data.state;
+        setState(data.state);
+        await writeOfflineState(data.state);
+      }
+      await fetchAuditLogs();
+      await fetchSupervisorNotes();
+    },
+    [fetchAuditLogs, fetchSupervisorNotes, getActiveBearerToken],
+  );
+
+  const signIn = useCallback(async () => {
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('popup-closed-by-user') && !msg.includes('cancelled-popup-request')) {
+        setAuthError('Gagal masuk dengan akun Google. Pastikan pop-up diizinkan lalu coba lagi.');
+      }
+    }
+  }, []);
+
+  const signOut = useCallback(async () => {
+    setAuthError(null);
+    const activeCustomToken = customTokenRef.current;
+    if (activeCustomToken) {
+      try {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: {Authorization: `Bearer ${activeCustomToken}`},
+        });
+      } catch {
+        // offline logout still clears local memory
+      }
+    }
+    customTokenRef.current = null;
+    localUserRef.current = null;
+    userRoleRef.current = null;
+    activeGroupIdRef.current = undefined;
+    setLocalUser(null);
+    setLocalAccountsList([]);
+    setAuditLogs([]);
+    setSupervisorNotes([]);
+    setStudentGroupsList([]);
+    setUserRole(null);
+    setActiveGroupId(undefined);
+    setRoleResolvedUid(null);
+    if (userRef.current) {
+      await signOutUser();
+    }
+    void fetchAuthStatus();
+  }, [fetchAuthStatus]);
+
+  const inviteUserRole = useCallback(
+    async (input: {
+      email: string;
+      displayName: string;
+      role: UserRole;
+      jabatan?: string;
+      groupId?: string;
+    }) => {
+      if (userRoleRef.current !== 'admin') return;
+      const currentUser = userRef.current;
+      const emailKey = input.email.trim().toLowerCase();
+      if (!/^[^\s@/\\]+@[^\s@/\\]+\.[^\s@/\\]+$/.test(emailKey)) {
+        throw new Error('Format alamat email Google tidak valid.');
+      }
+      const displayName = input.displayName.trim().slice(0, 120) || emailKey.split('@')[0];
+      const jabatan = (input.jabatan || '').trim().slice(0, 120);
+      const safeRole: UserRole =
+        emailKey === BOOTSTRAP_ADMIN_EMAIL ? 'admin' : input.role;
+      const safeGroup = safeRole === 'siswa' ? normalizeGardenGroup(input.groupId) : undefined;
+
+      if (currentUser && currentUser.emailVerified) {
+        const inviteRef = doc(db, 'roleInvites', emailKey);
+        try {
+          const existing = await getDoc(inviteRef);
+          if (existing.exists()) {
+            await updateDoc(inviteRef, {
+              displayName,
+              role: safeRole,
+              ...(jabatan ? {jabatan} : {}),
+              ...(safeGroup ? {groupId: safeGroup} : {}),
+              assignedByUid: currentUser.uid,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(inviteRef, {
+              email: emailKey,
+              displayName,
+              role: safeRole,
+              ...(jabatan ? {jabatan} : {}),
+              ...(safeGroup ? {groupId: safeGroup} : {}),
+              assignedByUid: currentUser.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `roleInvites/${emailKey}`);
+        }
+      }
+
+      try {
+        const token = await getActiveBearerToken();
+        if (!token) return;
+        await fetch('/api/roles/invite', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            email: emailKey,
+            displayName,
+            role: safeRole,
+            jabatan,
+            ...(safeGroup ? {groupId: safeGroup} : {}),
+          }),
+        });
+        void fetchAuditLogs();
+      } catch {
+        // Offline / Firestore primary
+      }
+    },
+    [fetchAuditLogs, getActiveBearerToken],
+  );
+
+  const updateUserRole = useCallback(
+    async (uid: string, role: UserRole, jabatan?: string, groupId?: string) => {
+      if (userRoleRef.current !== 'admin') return;
+      const currentUser = userRef.current;
+      const selfUid = localUserRef.current?.uid ?? currentUser?.uid;
+      if (uid === selfUid && role !== 'admin') {
+        throw new Error('Admin tidak dapat menurunkan perannya sendiri.');
+      }
+      const safeGroup = role === 'siswa' ? normalizeGardenGroup(groupId) : undefined;
+
+      if (currentUser && currentUser.emailVerified) {
+        const roleRef = doc(db, 'userRoles', uid);
+        try {
+          await updateDoc(roleRef, {
+            role,
+            ...(jabatan !== undefined ? {jabatan: jabatan.trim().slice(0, 120)} : {}),
+            ...(safeGroup ? {groupId: safeGroup} : {}),
+            assignedByUid: currentUser.uid,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `userRoles/${uid}`);
+        }
+      }
+
+      try {
+        const token = await getActiveBearerToken();
+        if (!token) return;
+        await fetch('/api/roles/assign', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({uid, role, jabatan, ...(safeGroup ? {groupId: safeGroup} : {})}),
+        });
+        void fetchAuditLogs();
+      } catch {
+        // Offline / Firestore primary
+      }
+    },
+    [fetchAuditLogs, getActiveBearerToken],
+  );
+
+  const removeRoleInvite = useCallback(
+    async (email: string) => {
+      if (userRoleRef.current !== 'admin') return;
+      const currentUser = userRef.current;
+      const emailKey = email.trim().toLowerCase();
+      if (currentUser && currentUser.emailVerified) {
+        try {
+          await deleteDoc(doc(db, 'roleInvites', emailKey));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `roleInvites/${emailKey}`);
+        }
+      }
+      try {
+        const token = await getActiveBearerToken();
+        if (!token) return;
+        await fetch(`/api/roles/invite?email=${encodeURIComponent(emailKey)}`, {
+          method: 'DELETE',
+          headers: {Authorization: `Bearer ${token}`},
+        });
+        void fetchAuditLogs();
+      } catch {
+        // Offline / Firestore primary
+      }
+    },
+    [fetchAuditLogs, getActiveBearerToken],
+  );
+
   return {
     state,
     hydrated,
-    isCloudConnected: Boolean(user?.emailVerified),
+    user,
+    localUser,
+    authMode,
+    isAuthenticated,
+    activeUid,
+    activeUsername,
+    activeDisplayName,
+    activeGroupId,
+    authStatus,
+    userRole,
+    permissions,
+    authLoading,
+    roleLoading,
+    authError,
+    clearAuthError: () => setAuthError(null),
+    userRolesList,
+    roleInvitesList,
+    localAccountsList,
+    auditLogs,
+    supervisorNotes,
+    studentGroupsList,
+    isCloudConnected: Boolean(
+      (user?.emailVerified && roleResolvedUid === user.uid) ||
+        (localUser && roleResolvedUid === localUser.uid),
+    ),
     isOnline,
     pendingCount,
     isSyncing,
     lastSyncMessage,
     syncNow: () => syncNow(true),
+    fetchAuditLogs,
+    fetchSupervisorNotes,
+    fetchStudentGroups,
+    addSupervisorNote,
+    assignStudentGroup,
+    downloadAdminBackup,
+    executeEmergencyRestore,
+    setupInitialPasswords,
+    loginWithPassword,
+    upsertLocalAccount,
+    deleteLocalAccount,
+    provisionAllMemberAccounts,
+    signIn,
+    signOut,
+    inviteUserRole,
+    updateUserRole,
+    removeRoleInvite,
     addJournal,
+    editJournal,
     deleteJournal,
     toggleJournalParaf,
     toggleReminder,

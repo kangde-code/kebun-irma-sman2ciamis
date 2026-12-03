@@ -5,17 +5,23 @@ import {
   CheckCircle2,
   FileDown,
   LineChart,
+  Lock,
+  NotebookPen,
+  Pencil,
   PenLine,
-  Plus,
   Trash2,
 } from 'lucide-react';
 import {exportOfficialJournalPdf} from '../lib/exports';
-import type {GardenState} from '../types/garden';
+import type {RolePermissions} from '../lib/rbac';
+import type {DailyJournalEntry, GardenState} from '../types/garden';
 import {GrowthCharts} from './GrowthCharts';
+import {StyledSelect} from './ui/StyledSelect';
 
 interface JournalSectionProps {
   state: GardenState;
+  permissions: RolePermissions;
   onOpenQuickLog: () => void;
+  onEditJournal: (entry: DailyJournalEntry) => void;
   onDeleteJournal: (id: string) => Promise<void>;
   onToggleJournalParaf: (id: string) => Promise<void>;
   onOpenGallery: () => void;
@@ -25,7 +31,9 @@ type JournalSubView = 'ALL' | 'JOURNAL' | 'GROWTH';
 
 export const JournalSection: React.FC<JournalSectionProps> = ({
   state,
+  permissions,
   onOpenQuickLog,
+  onEditJournal,
   onDeleteJournal,
   onToggleJournalParaf,
   onOpenGallery,
@@ -179,10 +187,10 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
               role="tab"
               aria-selected={subView === tab.id}
               onClick={() => setSubView(tab.id)}
-              className={`px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[36px] ${
+              className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-200 whitespace-nowrap shrink-0 min-h-[36px] ${
                 subView === tab.id
-                  ? 'bg-white text-slate-900 shadow-sm font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-emerald-800 text-white shadow-sm font-semibold cursor-default'
+                  : 'text-slate-600 cursor-pointer hover:text-emerald-950 hover:bg-white/80 active:cursor-grabbing active:bg-emerald-700 active:text-white active:scale-[0.96]'
               }`}
             >
               {tab.label}
@@ -205,11 +213,12 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <StyledSelect
+                compact
+                wrapperClassName="min-w-[165px]"
                 value={filterJournalPlant}
                 onChange={(e) => setFilterJournalPlant(e.target.value)}
                 aria-label="Filter jurnal harian berdasarkan tanaman"
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 min-h-[38px]"
               >
                 <option value="ALL">Semua Tanaman</option>
                 {state.plants.map((p) => (
@@ -217,23 +226,27 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                     {p.name}
                   </option>
                 ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => exportOfficialJournalPdf(state)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-700 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 hover:bg-emerald-100 whitespace-nowrap shrink-0 min-h-[38px]"
-              >
-                <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
-                Unduh PDF Jurnal Resmi
-              </button>
-              <button
-                type="button"
-                onClick={onOpenQuickLog}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap shrink-0 min-h-[38px]"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                Tambah Jurnal Harian
-              </button>
+              </StyledSelect>
+              {permissions.canExportReports && (
+                <button
+                  type="button"
+                  onClick={() => exportOfficialJournalPdf(state)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-700 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 hover:bg-emerald-100 whitespace-nowrap shrink-0 min-h-[38px] cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  Unduh PDF Jurnal Resmi
+                </button>
+              )}
+              {permissions.canCreateJournal && (
+                <button
+                  type="button"
+                  onClick={onOpenQuickLog}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:from-emerald-900 hover:to-emerald-800 whitespace-nowrap shrink-0 min-h-[38px] cursor-pointer transition-all"
+                >
+                  <NotebookPen className="w-4 h-4" aria-hidden="true" />
+                  Catat Jurnal Harian
+                </button>
+              )}
             </div>
           </div>
 
@@ -266,37 +279,57 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                           </div>
                           <div className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
                             {j.date} · {j.dayName} · Minggu ke-{j.weekNumber}
+                            {j.groupId ? ` · ${j.groupId}` : ''}
                           </div>
                         </div>
-                        {confirmDeleteJournalId === j.id ? (
-                          <div className="inline-flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              disabled={deletingJournalId === j.id}
-                              onClick={() => void handleConfirmDeleteJournal(j.id)}
-                              className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
-                            >
-                              {deletingJournalId === j.id ? '...' : 'Yakin'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteJournalId(null)}
-                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteJournalId(j.id)}
-                            aria-label={`Hapus jurnal harian ${plantName} tanggal ${j.date}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            Hapus
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {permissions.canEditOwnJournal &&
+                            (!j.supervisorInitials ? (
+                              <button
+                                type="button"
+                                onClick={() => onEditJournal(j)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 shrink-0 min-h-[36px]"
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                Edit Jurnal
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 shrink-0">
+                                <Lock className="w-3 h-3" aria-hidden="true" />
+                                Terkunci
+                              </span>
+                            ))}
+                          {permissions.canDeleteJournalOrPhoto &&
+                            (confirmDeleteJournalId === j.id ? (
+                              <div className="inline-flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={deletingJournalId === j.id}
+                                  onClick={() => void handleConfirmDeleteJournal(j.id)}
+                                  className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                                >
+                                  {deletingJournalId === j.id ? '...' : 'Yakin'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteJournalId(null)}
+                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteJournalId(j.id)}
+                                aria-label={`Hapus jurnal harian ${plantName} tanggal ${j.date}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                Hapus
+                              </button>
+                            ))}
+                        </div>
                       </div>
                       <div className="text-xs text-slate-700">
                         <span className="font-medium text-slate-900">Petugas:</span>{' '}
@@ -336,39 +369,58 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                       )}
                       <div className="pt-1 flex items-center justify-between gap-2">
                         <span className="text-xs text-slate-500">Pemeriksaan Pembina:</span>
-                        <button
-                          type="button"
-                          disabled={togglingParafId === j.id}
-                          onClick={() => void handleToggleParaf(j.id)}
-                          aria-label={
-                            j.supervisorInitials
-                              ? `Batalkan paraf Pembina untuk jurnal ${plantName} tanggal ${j.date}`
-                              : `Beri paraf Pembina untuk jurnal ${plantName} tanggal ${j.date}`
-                          }
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors min-h-[34px] disabled:opacity-50 ${
-                            j.supervisorInitials
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                              : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                          }`}
-                        >
-                          {j.supervisorInitials ? (
-                            <>
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                              <span>
-                                {togglingParafId === j.id
-                                  ? 'Menyimpan...'
-                                  : `Diperiksa (${j.supervisorInitials})`}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <PenLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                              <span>
-                                {togglingParafId === j.id ? 'Menyimpan...' : 'Beri Paraf Pembina'}
-                              </span>
-                            </>
-                          )}
-                        </button>
+                        {permissions.canParafJournal ? (
+                          <button
+                            type="button"
+                            disabled={togglingParafId === j.id}
+                            onClick={() => void handleToggleParaf(j.id)}
+                            aria-label={
+                              j.supervisorInitials
+                                ? `Batalkan paraf Pembina untuk jurnal ${plantName} tanggal ${j.date}`
+                                : `Beri paraf Pembina untuk jurnal ${plantName} tanggal ${j.date}`
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors min-h-[34px] disabled:opacity-50 ${
+                              j.supervisorInitials
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                            }`}
+                          >
+                            {j.supervisorInitials ? (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>
+                                  {togglingParafId === j.id
+                                    ? 'Menyimpan...'
+                                    : `Diperiksa (${j.supervisorInitials})`}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <PenLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>
+                                  {togglingParafId === j.id ? 'Menyimpan...' : 'Beri Paraf Pembina'}
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-medium ${
+                              j.supervisorInitials
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : 'border-slate-200 bg-slate-50 text-slate-600'
+                            }`}
+                          >
+                            {j.supervisorInitials ? (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>Diperiksa ({j.supervisorInitials})</span>
+                              </>
+                            ) : (
+                              <span>Menunggu Paraf Pembina</span>
+                            )}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -387,7 +439,9 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                       <th className="py-2.5 pr-3 font-semibold">Masalah & Tindakan</th>
                       <th className="py-2.5 pr-3 font-semibold">Foto Galeri</th>
                       <th className="py-2.5 pr-3 font-semibold">Paraf Pembina</th>
-                      <th className="py-2.5 font-semibold text-right">Aksi</th>
+                      {(permissions.canDeleteJournalOrPhoto || permissions.canEditOwnJournal) && (
+                        <th className="py-2.5 font-semibold text-right">Aksi</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -412,6 +466,11 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                             <div className="text-xs text-slate-500">
                               {j.dayName} · Minggu ke-{j.weekNumber}
                             </div>
+                            {j.groupId && (
+                              <div className="text-[11px] font-medium text-emerald-800 mt-0.5">
+                                {j.groupId}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 pr-3 align-top">
                             <div className="font-medium text-slate-900">{plantName}</div>
@@ -456,74 +515,114 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                             )}
                           </td>
                           <td className="py-3 pr-3 align-top">
-                            <button
-                              type="button"
-                              disabled={togglingParafId === j.id}
-                              onClick={() => void handleToggleParaf(j.id)}
-                              aria-label={
-                                j.supervisorInitials
-                                  ? `Batalkan paraf Pembina untuk jurnal ${plantName} tanggal ${j.date}`
-                                  : `Beri paraf Pembina untuk jurnal ${plantName} tanggal ${j.date}`
-                              }
-                              title={
-                                j.supervisorInitials
-                                  ? 'Klik untuk membatalkan paraf Pembina'
-                                  : 'Klik untuk menandai sudah diperiksa / diberi paraf Pembina'
-                              }
-                              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-50 ${
-                                j.supervisorInitials
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                              }`}
-                            >
-                              {j.supervisorInitials ? (
-                                <>
-                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                  <span>
-                                    {togglingParafId === j.id
-                                      ? '...'
-                                      : `Paraf (${j.supervisorInitials})`}
-                                  </span>
-                                </>
-                              ) : (
-                                <>
-                                  <PenLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                  <span>{togglingParafId === j.id ? '...' : 'Beri Paraf'}</span>
-                                </>
-                              )}
-                            </button>
-                          </td>
-                          <td className="py-3 text-right align-top">
-                            {confirmDeleteJournalId === j.id ? (
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={deletingJournalId === j.id}
-                                  onClick={() => void handleConfirmDeleteJournal(j.id)}
-                                  className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
-                                >
-                                  {deletingJournalId === j.id ? '...' : 'Yakin'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteJournalId(null)}
-                                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                                >
-                                  Batal
-                                </button>
-                              </div>
-                            ) : (
+                            {permissions.canParafJournal ? (
                               <button
                                 type="button"
-                                onClick={() => setConfirmDeleteJournalId(j.id)}
-                                aria-label={`Hapus jurnal harian ${plantName} tanggal ${j.date}`}
-                                className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
+                                disabled={togglingParafId === j.id}
+                                onClick={() => void handleToggleParaf(j.id)}
+                                aria-label={
+                                  j.supervisorInitials
+                                    ? `Batalkan paraf Pembina untuk jurnal ${plantName} tanggal ${j.date}`
+                                    : `Beri paraf Pembina untuk jurnal ${plantName} tanggal ${j.date}`
+                                }
+                                title={
+                                  j.supervisorInitials
+                                    ? 'Klik untuk membatalkan paraf Pembina'
+                                    : 'Klik untuk menandai sudah diperiksa / diberi paraf Pembina'
+                                }
+                                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-50 ${
+                                  j.supervisorInitials
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                    : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                                }`}
                               >
-                                <Trash2 className="w-3 h-3" aria-hidden="true" />
-                                Hapus
+                                {j.supervisorInitials ? (
+                                  <>
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>
+                                      {togglingParafId === j.id
+                                        ? '...'
+                                        : `Paraf (${j.supervisorInitials})`}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <PenLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>{togglingParafId === j.id ? '...' : 'Beri Paraf'}</span>
+                                  </>
+                                )}
                               </button>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                                  j.supervisorInitials
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                    : 'border-slate-200 bg-slate-50 text-slate-600'
+                                }`}
+                              >
+                                {j.supervisorInitials ? (
+                                  <>
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>Paraf ({j.supervisorInitials})</span>
+                                  </>
+                                ) : (
+                                  <span>Belum Paraf</span>
+                                )}
+                              </span>
                             )}
                           </td>
+                          {(permissions.canDeleteJournalOrPhoto || permissions.canEditOwnJournal) && (
+                            <td className="py-3 text-right align-top">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {permissions.canEditOwnJournal &&
+                                  (!j.supervisorInitials ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onEditJournal(j)}
+                                      className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
+                                    >
+                                      <Pencil className="w-3 h-3" aria-hidden="true" />
+                                      Edit Jurnal
+                                    </button>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                                      <Lock className="w-3 h-3" aria-hidden="true" />
+                                      Terkunci
+                                    </span>
+                                  ))}
+                                {permissions.canDeleteJournalOrPhoto &&
+                                  (confirmDeleteJournalId === j.id ? (
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={deletingJournalId === j.id}
+                                        onClick={() => void handleConfirmDeleteJournal(j.id)}
+                                        className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                                      >
+                                        {deletingJournalId === j.id ? '...' : 'Yakin'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteJournalId(null)}
+                                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                                      >
+                                        Batal
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteJournalId(j.id)}
+                                      aria-label={`Hapus jurnal harian ${plantName} tanggal ${j.date}`}
+                                      className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
+                                    >
+                                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                      Hapus
+                                    </button>
+                                  ))}
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -550,11 +649,12 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <select
+                <StyledSelect
+                  compact
+                  wrapperClassName="min-w-[165px]"
                   value={filterGrowthPlant}
                   onChange={(e) => setFilterGrowthPlant(e.target.value)}
                   aria-label="Filter rekap pertumbuhan berdasarkan tanaman"
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 min-h-[38px]"
                 >
                   <option value="ALL">Semua Tanaman</option>
                   {state.plants.map((p) => (
@@ -562,15 +662,17 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                       {p.name}
                     </option>
                   ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={onOpenQuickLog}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap shrink-0 min-h-[38px]"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  Catat Pengukuran Baru
-                </button>
+                </StyledSelect>
+                {permissions.canCreateJournal && (
+                  <button
+                    type="button"
+                    onClick={onOpenQuickLog}
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:from-emerald-900 hover:to-emerald-800 whitespace-nowrap shrink-0 min-h-[38px] cursor-pointer transition-all"
+                  >
+                    <NotebookPen className="w-4 h-4" aria-hidden="true" />
+                    Catat Pengukuran Baru
+                  </button>
+                )}
               </div>
             </div>
 
@@ -627,35 +729,36 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                               {row.date} · {row.stage}
                             </div>
                           </div>
-                          {confirmDeleteGrowthId === row.id ? (
-                            <div className="inline-flex items-center gap-1.5 shrink-0">
+                          {permissions.canDeleteJournalOrPhoto &&
+                            (confirmDeleteGrowthId === row.id ? (
+                              <div className="inline-flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={deletingGrowthId === row.id}
+                                  onClick={() => void handleConfirmDeleteGrowth(row.id)}
+                                  className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                                >
+                                  {deletingGrowthId === row.id ? '...' : 'Yakin'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteGrowthId(null)}
+                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
-                                disabled={deletingGrowthId === row.id}
-                                onClick={() => void handleConfirmDeleteGrowth(row.id)}
-                                className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                                onClick={() => setConfirmDeleteGrowthId(row.id)}
+                                aria-label={`Hapus rekap pertumbuhan ${plantName} tanggal ${row.date}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
                               >
-                                {deletingGrowthId === row.id ? '...' : 'Yakin'}
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                Hapus
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteGrowthId(null)}
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
-                              >
-                                Batal
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteGrowthId(row.id)}
-                              aria-label={`Hapus rekap pertumbuhan ${plantName} tanggal ${row.date}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              Hapus
-                            </button>
-                          )}
+                            ))}
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center font-mono tabular-nums">
@@ -702,7 +805,9 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                         <th className="py-2.5 pr-3 font-semibold text-right">Rata-rata & Selisih</th>
                         <th className="py-2.5 pr-3 font-semibold text-right">Jml Daun</th>
                         <th className="py-2.5 pr-3 font-semibold">Kondisi Umum</th>
-                        <th className="py-2.5 font-semibold text-right">Aksi</th>
+                        {permissions.canDeleteJournalOrPhoto && (
+                          <th className="py-2.5 font-semibold text-right">Aksi</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -753,37 +858,39 @@ export const JournalSection: React.FC<JournalSectionProps> = ({
                               {row.leafCount} helai
                             </td>
                             <td className="py-3 pr-3 align-top text-slate-700">{row.condition}</td>
-                            <td className="py-3 text-right align-top">
-                              {confirmDeleteGrowthId === row.id ? (
-                                <div className="inline-flex items-center gap-1.5">
+                            {permissions.canDeleteJournalOrPhoto && (
+                              <td className="py-3 text-right align-top">
+                                {confirmDeleteGrowthId === row.id ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={deletingGrowthId === row.id}
+                                      onClick={() => void handleConfirmDeleteGrowth(row.id)}
+                                      className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                                    >
+                                      {deletingGrowthId === row.id ? '...' : 'Yakin'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteGrowthId(null)}
+                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                                    >
+                                      Batal
+                                    </button>
+                                  </div>
+                                ) : (
                                   <button
                                     type="button"
-                                    disabled={deletingGrowthId === row.id}
-                                    onClick={() => void handleConfirmDeleteGrowth(row.id)}
-                                    className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                                    onClick={() => setConfirmDeleteGrowthId(row.id)}
+                                    aria-label={`Hapus rekap pertumbuhan ${plantName} tanggal ${row.date}`}
+                                    className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
                                   >
-                                    {deletingGrowthId === row.id ? '...' : 'Yakin'}
+                                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                    Hapus
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteGrowthId(null)}
-                                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                                  >
-                                    Batal
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteGrowthId(row.id)}
-                                  aria-label={`Hapus rekap pertumbuhan ${plantName} tanggal ${row.date}`}
-                                  className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
-                                >
-                                  <Trash2 className="w-3 h-3" aria-hidden="true" />
-                                  Hapus
-                                </button>
-                              )}
-                            </td>
+                                )}
+                              </td>
+                            )}
                           </tr>
                         );
                       })}

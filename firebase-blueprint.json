@@ -59,6 +59,10 @@
         "photoId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "supervisorInitials": { "type": "string", "maxLength": 16 },
         "recorderName": { "type": "string", "maxLength": 120 },
+        "groupId": {
+          "type": "string",
+          "enum": ["Kelompok Senin", "Kelompok Selasa", "Kelompok Rabu", "Kelompok Kamis", "Kelompok Jumat"]
+        },
         "isClubShared": { "type": "boolean" },
         "authorUid": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -105,6 +109,10 @@
         "utilization": { "type": "string", "enum": ["Dijual", "Dibagikan", "Diolah"] },
         "officer": { "type": "string", "maxLength": 120 },
         "notes": { "type": "string", "maxLength": 400 },
+        "groupId": {
+          "type": "string",
+          "enum": ["Kelompok Senin", "Kelompok Selasa", "Kelompok Rabu", "Kelompok Kamis", "Kelompok Jumat"]
+        },
         "isClubShared": { "type": "boolean" },
         "authorUid": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -150,6 +158,10 @@
         "imageUrl": { "type": "string", "maxLength": 200000 },
         "instagramUrl": { "type": "string", "maxLength": 300 },
         "verifiedByAdvisor": { "type": "boolean" },
+        "groupId": {
+          "type": "string",
+          "enum": ["Kelompok Senin", "Kelompok Selasa", "Kelompok Rabu", "Kelompok Kamis", "Kelompok Jumat"]
+        },
         "isClubShared": { "type": "boolean" },
         "authorUid": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -171,6 +183,10 @@
         "summaryText": { "type": "string", "maxLength": 1200 },
         "sentVia": { "type": "string", "maxLength": 100 },
         "sentAt": { "type": "string", "maxLength": 40 },
+        "groupId": {
+          "type": "string",
+          "enum": ["Kelompok Senin", "Kelompok Selasa", "Kelompok Rabu", "Kelompok Kamis", "Kelompok Jumat"]
+        },
         "isClubShared": { "type": "boolean" },
         "authorUid": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -180,18 +196,93 @@
     },
     "ClubConfig": {
       "title": "ClubConfig",
-      "description": "Pengaturan notifikasi dan refleksi akhir siklus kebun IRMA.",
+      "description": "Pengaturan operasional kebun, jadwal, kelompok piket, dan refleksi siklus.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "cycleReflection": { "type": "object" },
         "notificationSettings": { "type": "object" },
+        "studentGroups": { "type": "object" },
         "isClubShared": { "type": "boolean" },
         "authorUid": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "isClubShared", "authorUid", "createdAt", "updatedAt"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Pemetaan peran RBAC pengguna terdaftar tanpa PII email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "pembina", "wakasek", "kepsek", "siswa"] },
+        "jabatan": { "type": "string", "maxLength": 120 },
+        "groupId": {
+          "type": "string",
+          "enum": ["Kelompok Senin", "Kelompok Selasa", "Kelompok Rabu", "Kelompok Kamis", "Kelompok Jumat"]
+        },
+        "assignedByUid": { "type": "string", "maxLength": 128 },
+        "isClubShared": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "assignedByUid", "isClubShared", "createdAt", "updatedAt"]
+    },
+    "RoleInvite": {
+      "title": "RoleInvite",
+      "description": "Penetapan peran RBAC berbasis email yang hanya dikelola Admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "pembina", "wakasek", "kepsek", "siswa"] },
+        "jabatan": { "type": "string", "maxLength": 120 },
+        "groupId": {
+          "type": "string",
+          "enum": ["Kelompok Senin", "Kelompok Selasa", "Kelompok Rabu", "Kelompok Kamis", "Kelompok Jumat"]
+        },
+        "assignedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "assignedByUid", "createdAt", "updatedAt"]
+    },
+    "SupervisorNote": {
+      "title": "SupervisorNote",
+      "description": "Catatan monitoring Wakasek dan arahan evaluasi Kepala Sekolah (immutable).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "noteType": { "type": "string", "enum": ["monitoring", "evaluasi"] },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["wakasek", "kepsek"] },
+        "targetArea": { "type": "string", "maxLength": 120 },
+        "content": { "type": "string", "maxLength": 1000 },
+        "isClubShared": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "noteType", "authorUid", "authorName", "authorRole", "targetArea", "content", "isClubShared", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Log audit aktivitas penting sistem & operasional (append-only, immutable).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["admin", "pembina", "wakasek", "kepsek", "siswa"] },
+        "action": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["auth", "rbac", "operational", "supervision", "system_recovery"] },
+        "target": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "emergency": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorName", "actorRole", "action", "category", "target", "summary", "createdAt"]
     }
   },
   "firestore": {
@@ -225,7 +316,23 @@
     },
     "/clubConfig/{configId}": {
       "schema": { "$ref": "#/entities/ClubConfig" },
-      "description": "Dokumen konfigurasi pengingat dan refleksi akhir siklus."
+      "description": "Dokumen konfigurasi operasional, kelompok piket, dan refleksi akhir siklus."
+    },
+    "/userRoles/{uid}": {
+      "schema": { "$ref": "#/entities/UserRole" },
+      "description": "Koleksi hak akses RBAC per UID pengguna (tanpa PII email)."
+    },
+    "/roleInvites/{emailKey}": {
+      "schema": { "$ref": "#/entities/RoleInvite" },
+      "description": "Koleksi penetapan peran per email oleh Admin untuk klaim saat login pertama."
+    },
+    "/supervisorNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/SupervisorNote" },
+      "description": "Koleksi catatan monitoring Wakasek dan arahan evaluasi Kepala Sekolah."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Koleksi log audit aktivitas penting (immutable)."
     }
   }
 }

@@ -1,19 +1,20 @@
 import React, {useState} from 'react';
-import {Camera, CheckCircle2, Clock, ExternalLink, Plus, Trash2} from 'lucide-react';
+import {Camera, CheckCircle2, Clock, ExternalLink, Trash2} from 'lucide-react';
+import type {RolePermissions} from '../lib/rbac';
 import type {GardenState} from '../types/garden';
 
 interface GallerySectionProps {
   state: GardenState;
+  permissions: RolePermissions;
   onDeletePhoto: (id: string) => Promise<void>;
   onTogglePhotoVerified: (id: string) => Promise<void>;
-  onOpenQuickLog: () => void;
 }
 
 export const GallerySection: React.FC<GallerySectionProps> = ({
   state,
+  permissions,
   onDeletePhoto,
   onTogglePhotoVerified,
-  onOpenQuickLog,
 }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -48,17 +49,9 @@ export const GallerySection: React.FC<GallerySectionProps> = ({
               Galeri Foto Perkembangan Kebun Mingguan
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Unggahan dokumentasi disatukan lewat tombol Catat Jurnal agar satu kali input otomatis masuk ke Jurnal, Pertumbuhan, dan Galeri
+              Menampilkan seluruh dokumentasi yang terisi otomatis saat petugas mencatat melalui fitur Catat Jurnal terpadu
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenQuickLog}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-900 whitespace-nowrap shrink-0 min-h-[40px]"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            Catat Jurnal & Unggah Foto
-          </button>
         </div>
 
         {state.photos.length === 0 ? (
@@ -68,7 +61,7 @@ export const GallerySection: React.FC<GallerySectionProps> = ({
               Belum ada foto dokumentasi di galeri
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Klik &quot;Catat Jurnal &amp; Unggah Foto&quot; di atas untuk mencatat kegiatan sekaligus menambahkan foto ke galeri.
+              Dokumentasi akan otomatis tampil di galeri ini setiap kali petugas piket menambahkan foto melalui fitur Catat Jurnal.
             </p>
           </div>
         ) : (
@@ -96,70 +89,93 @@ export const GallerySection: React.FC<GallerySectionProps> = ({
                   <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                     <div className="min-w-0 space-y-1">
                       <span className="block truncate">{photo.officer}</span>
-                      <button
-                        type="button"
-                        disabled={verifyingId === photo.id}
-                        onClick={() => void handleToggleVerify(photo.id)}
-                        aria-label={
-                          photo.verifiedByAdvisor
-                            ? `Batalkan tanda diperiksa Pembina untuk foto ${photo.caption}`
-                            : `Tandai sudah diperiksa Pembina untuk foto ${photo.caption}`
-                        }
-                        title={
-                          photo.verifiedByAdvisor
-                            ? 'Klik untuk ubah menjadi belum diperiksa'
-                            : 'Klik untuk menandai sudah diperiksa Pembina'
-                        }
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors min-h-[30px] disabled:opacity-50 ${
-                          photo.verifiedByAdvisor
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                            : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                        }`}
-                      >
-                        {photo.verifiedByAdvisor ? (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>{verifyingId === photo.id ? 'Menyimpan...' : 'Diperiksa Pembina'}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>
-                              {verifyingId === photo.id ? 'Menyimpan...' : 'Belum Diperiksa · Paraf'}
-                            </span>
-                          </>
-                        )}
-                      </button>
+                      {permissions.canVerifyPhoto ? (
+                        <button
+                          type="button"
+                          disabled={verifyingId === photo.id}
+                          onClick={() => void handleToggleVerify(photo.id)}
+                          aria-label={
+                            photo.verifiedByAdvisor
+                              ? `Batalkan tanda diperiksa Pembina untuk foto ${photo.caption}`
+                              : `Tandai sudah diperiksa Pembina untuk foto ${photo.caption}`
+                          }
+                          title={
+                            photo.verifiedByAdvisor
+                              ? 'Klik untuk ubah menjadi belum diperiksa'
+                              : 'Klik untuk menandai sudah diperiksa Pembina'
+                          }
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors min-h-[30px] disabled:opacity-50 ${
+                            photo.verifiedByAdvisor
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                          }`}
+                        >
+                          {photo.verifiedByAdvisor ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>{verifyingId === photo.id ? 'Menyimpan...' : 'Diperiksa Pembina'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>
+                                {verifyingId === photo.id ? 'Menyimpan...' : 'Belum Diperiksa · Paraf'}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium ${
+                            photo.verifiedByAdvisor
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          {photo.verifiedByAdvisor ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>Diperiksa Pembina</span>
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>Menunggu Pemeriksaan</span>
+                            </>
+                          )}
+                        </span>
+                      )}
                     </div>
-                    {confirmDeleteId === photo.id ? (
-                      <div className="flex items-center gap-1.5 shrink-0">
+                    {permissions.canDeleteJournalOrPhoto &&
+                      (confirmDeleteId === photo.id ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={deletingId === photo.id}
+                            onClick={() => void handleConfirmDeletePhoto(photo.id)}
+                            className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {deletingId === photo.id ? 'Menghapus...' : 'Yakin Hapus'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          disabled={deletingId === photo.id}
-                          onClick={() => void handleConfirmDeletePhoto(photo.id)}
-                          className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                          onClick={() => setConfirmDeleteId(photo.id)}
+                          aria-label={`Hapus foto ${photo.caption}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50/70 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 transition-colors whitespace-nowrap shrink-0"
                         >
-                          {deletingId === photo.id ? 'Menghapus...' : 'Yakin Hapus'}
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Hapus
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                        >
-                          Batal
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(photo.id)}
-                        aria-label={`Hapus foto ${photo.caption}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50/70 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        Hapus
-                      </button>
-                    )}
+                      ))}
                   </div>
                 </div>
               </article>
@@ -197,63 +213,86 @@ export const GallerySection: React.FC<GallerySectionProps> = ({
                       {p.date} · {p.officer}
                     </div>
                   </div>
-                  {confirmDeleteId === p.id ? (
-                    <div className="inline-flex items-center gap-1.5 shrink-0">
+                  {permissions.canDeleteJournalOrPhoto &&
+                    (confirmDeleteId === p.id ? (
+                      <div className="inline-flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={deletingId === p.id}
+                          onClick={() => void handleConfirmDeletePhoto(p.id)}
+                          className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                        >
+                          {deletingId === p.id ? '...' : 'Yakin'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        disabled={deletingId === p.id}
-                        onClick={() => void handleConfirmDeletePhoto(p.id)}
-                        className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                        onClick={() => setConfirmDeleteId(p.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
                       >
-                        {deletingId === p.id ? '...' : 'Yakin'}
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Hapus
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
-                      >
-                        Batal
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(p.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      Hapus
-                    </button>
-                  )}
+                    ))}
                 </div>
                 <div className="flex items-center justify-between gap-2 text-xs pt-1">
-                  <button
-                    type="button"
-                    disabled={verifyingId === p.id}
-                    onClick={() => void handleToggleVerify(p.id)}
-                    aria-label={
-                      p.verifiedByAdvisor
-                        ? `Batalkan pemeriksaan Pembina minggu ke-${p.weekNumber}`
-                        : `Tandai diperiksa Pembina minggu ke-${p.weekNumber}`
-                    }
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors min-h-[34px] disabled:opacity-50 ${
-                      p.verifiedByAdvisor
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                        : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                    }`}
-                  >
-                    {p.verifiedByAdvisor ? (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>{verifyingId === p.id ? '...' : 'Diperiksa Pembina'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>{verifyingId === p.id ? '...' : 'Tandai Diperiksa'}</span>
-                      </>
-                    )}
-                  </button>
+                  {permissions.canVerifyPhoto ? (
+                    <button
+                      type="button"
+                      disabled={verifyingId === p.id}
+                      onClick={() => void handleToggleVerify(p.id)}
+                      aria-label={
+                        p.verifiedByAdvisor
+                          ? `Batalkan pemeriksaan Pembina minggu ke-${p.weekNumber}`
+                          : `Tandai diperiksa Pembina minggu ke-${p.weekNumber}`
+                      }
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors min-h-[34px] disabled:opacity-50 ${
+                        p.verifiedByAdvisor
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                          : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                      }`}
+                    >
+                      {p.verifiedByAdvisor ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>{verifyingId === p.id ? '...' : 'Diperiksa Pembina'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>{verifyingId === p.id ? '...' : 'Tandai Diperiksa'}</span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                        p.verifiedByAdvisor
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                      }`}
+                    >
+                      {p.verifiedByAdvisor ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Diperiksa Pembina</span>
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Menunggu Pemeriksaan</span>
+                        </>
+                      )}
+                    </span>
+                  )}
                   {p.instagramUrl && (
                     <a
                       href={p.instagramUrl}
@@ -281,13 +320,18 @@ export const GallerySection: React.FC<GallerySectionProps> = ({
                 <th className="py-2.5 pr-3 font-semibold">Petugas Konten</th>
                 <th className="py-2.5 pr-3 font-semibold">Pemeriksaan</th>
                 <th className="py-2.5 pr-3 font-semibold">Tautan</th>
-                <th className="py-2.5 font-semibold text-right">Aksi</th>
+                {permissions.canDeleteJournalOrPhoto && (
+                  <th className="py-2.5 font-semibold text-right">Aksi</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {state.photos.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-6 text-center text-xs text-slate-500">
+                  <td
+                    colSpan={permissions.canDeleteJournalOrPhoto ? 7 : 6}
+                    className="py-6 text-center text-xs text-slate-500"
+                  >
                     Belum ada log unggahan dokumentasi.
                   </td>
                 </tr>
@@ -305,38 +349,60 @@ export const GallerySection: React.FC<GallerySectionProps> = ({
                     </td>
                     <td className="py-2.5 pr-3 text-slate-700">{p.officer}</td>
                     <td className="py-2.5 pr-3 text-xs">
-                      <button
-                        type="button"
-                        disabled={verifyingId === p.id}
-                        onClick={() => void handleToggleVerify(p.id)}
-                        aria-label={
-                          p.verifiedByAdvisor
-                            ? `Batalkan pemeriksaan Pembina minggu ke-${p.weekNumber}`
-                            : `Tandai diperiksa Pembina minggu ke-${p.weekNumber}`
-                        }
-                        title={
-                          p.verifiedByAdvisor
-                            ? 'Klik untuk membatalkan status pemeriksaan'
-                            : 'Klik untuk memberi tanda diperiksa Pembina'
-                        }
-                        className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-50 ${
-                          p.verifiedByAdvisor
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                            : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                        }`}
-                      >
-                        {p.verifiedByAdvisor ? (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>{verifyingId === p.id ? '...' : 'Diperiksa Pembina'}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>{verifyingId === p.id ? '...' : 'Tandai Diperiksa'}</span>
-                          </>
-                        )}
-                      </button>
+                      {permissions.canVerifyPhoto ? (
+                        <button
+                          type="button"
+                          disabled={verifyingId === p.id}
+                          onClick={() => void handleToggleVerify(p.id)}
+                          aria-label={
+                            p.verifiedByAdvisor
+                              ? `Batalkan pemeriksaan Pembina minggu ke-${p.weekNumber}`
+                              : `Tandai diperiksa Pembina minggu ke-${p.weekNumber}`
+                          }
+                          title={
+                            p.verifiedByAdvisor
+                              ? 'Klik untuk membatalkan status pemeriksaan'
+                              : 'Klik untuk memberi tanda diperiksa Pembina'
+                          }
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-50 ${
+                            p.verifiedByAdvisor
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                          }`}
+                        >
+                          {p.verifiedByAdvisor ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>{verifyingId === p.id ? '...' : 'Diperiksa Pembina'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>{verifyingId === p.id ? '...' : 'Tandai Diperiksa'}</span>
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                            p.verifiedByAdvisor
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          {p.verifiedByAdvisor ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>Diperiksa Pembina</span>
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>Menunggu</span>
+                            </>
+                          )}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 pr-3">
                       {p.instagramUrl ? (
@@ -352,36 +418,38 @@ export const GallerySection: React.FC<GallerySectionProps> = ({
                         '-'
                       )}
                     </td>
-                    <td className="py-2.5 text-right">
-                      {confirmDeleteId === p.id ? (
-                        <div className="inline-flex items-center gap-1.5">
+                    {permissions.canDeleteJournalOrPhoto && (
+                      <td className="py-2.5 text-right">
+                        {confirmDeleteId === p.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={deletingId === p.id}
+                              onClick={() => void handleConfirmDeletePhoto(p.id)}
+                              className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {deletingId === p.id ? '...' : 'Yakin'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            disabled={deletingId === p.id}
-                            onClick={() => void handleConfirmDeletePhoto(p.id)}
-                            className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                            onClick={() => setConfirmDeleteId(p.id)}
+                            className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
                           >
-                            {deletingId === p.id ? '...' : 'Yakin'}
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            Hapus
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(p.id)}
-                          className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
-                        >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          Hapus
-                        </button>
-                      )}
-                    </td>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

@@ -1,24 +1,28 @@
-# Security Specification — Kebun Ekskul IRMA Nurul Ihsan
+# Security Specification — KEMAS (Kebun Ekskul IRMA Nurul Ihsan SMAN 2 Ciamis)
 
-## 1. Data Invariants
+## 1. Pemisahan Kewenangan Administrasi & Operasional + Data Invariants
 1. Every document written to Firestore MUST originate from an authenticated user with a verified email (`request.auth != null && request.auth.token.email_verified == true`).
-2. `authorUid` on creation MUST equal `request.auth.uid`, and `authorUid` + `createdAt` MUST remain immutable on update.
-3. Server timestamps (`createdAt == request.time` on create, `updatedAt == request.time` on create/update) MUST be enforced by rules.
-4. Document IDs MUST match `^[a-zA-Z0-9_-]+$` and be `<= 128` characters to block path-poisoning attacks.
-5. Every string and array MUST have strict upper `.size()` bounds to prevent Denial-of-Wallet 1MB payload injections.
-6. Only `plants` (`resource.data.isPublic == true`) and `/test/connection` are readable without sign-in so QR plant passport scanning works seamlessly; all operational collections (`journals`, `careReminders`, `harvests`, `finances`, `photos`, `weeklyReports`, `clubConfig`) require verified authentication and `resource.data.isClubShared == true`.
-7. No PII (`email`, `phone`, `address`) is stored in shared collections; admin privilege is checked strictly via `/admins/$(request.auth.uid)` or verified runtime email `kangdedecms@gmail.com`.
+2. Role-Based Access Control (RBAC) enforces strict separation across 5 roles resolved server-side via `/userRoles/{uid}` or server-verified password accounts (never trusting client claims):
+   - `admin` (**Administrator Teknis Aplikasi**): Exclusively manages user accounts, RBAC role assignments (`/userRoles`, `/roleInvites`, `/api/accounts`), technical QR domain configuration, full system backup (`/api/admin/backup`), audit log review (`/api/audit-logs`), and audited emergency technical recovery (`/api/admin/restore` requiring mandatory reason >= 10 chars). **Prohibited** from performing routine operational garden CRUD (`ADD_JOURNAL`, `ADD_PLANT`, `TOGGLE_JOURNAL_PARAF`, `TOGGLE_PHOTO_VERIFY`, `ADD_HARVEST`, `ADD_FINANCE`, `DELETE_*`, etc.).
+   - `pembina` (**Penanggung Jawab Operasional Kebun**): Full operational control over plants/encyclopedia, plots, student duty groups (`/api/operational/student-groups`), daily care schedules/settings, journal verification & Paraf Pembina (`supervisorInitials`), photo verification (`verifiedByAdvisor`), harvests, finances, weekly reports, cycle reflections, operational deletes, and official PDF/Excel exports. **Prohibited** from modifying technical configurations, accounts, passwords, or RBAC roles.
+   - `wakasek` (**Pengawas Program**): Strict read-only oversight across operational data and audit logs, official PDF/Excel export, plus permission to add immutable **Catatan Monitoring** (`noteType: 'monitoring'`) in `/supervisorNotes` / `/api/supervisor-notes` without modifying any operational data.
+   - `kepsek` (**Evaluator & Pengambil Kebijakan**): Strict read-only oversight across dashboards, reports, documentation, program achievements, and audit logs, official PDF/Excel export, plus permission to add immutable **Arahan Evaluasi** (`noteType: 'evaluasi'`) in `/supervisorNotes` / `/api/supervisor-notes` without modifying any operational data.
+   - `siswa` (**Pelaksana & Pencatat Kelompok**): Scoped to their assigned group (`Kelompok Senin`..`Kelompok Jumat`). May create and edit (`UPDATE_JOURNAL`) **only their own group's unverified journals (`supervisorInitials == ''`) prior to Pembina verification**, upload unverified photos, and log care reminders/harvests/finances/weekly reports for their group. Strictly prohibited from accessing or editing other groups' operational records, editing locked (parafed) journals, forging `supervisorInitials`/`verifiedByAdvisor`, or managing plants/RBAC/system settings.
+3. Self-escalation prevention: Uninvited users claiming `/userRoles/{uid}` for the first time can ONLY register as `'siswa'`; elevated roles (`'admin'`, `'pembina'`, `'wakasek'`, `'kepsek'`) require an Admin-issued `/roleInvites/{emailKey}` document (or bootstrapped runtime admin email `kangdedecms@gmail.com`). Updating `/userRoles/{uid}` roles is strictly `isAdmin()` only.
+4. Immutable Audit Trail: Important auth, RBAC, group assignment, operational CRUD, supervision note, backup export, and emergency recovery actions are recorded in `/auditLogs` (and `.data/audit-logs.json`), with `update` and `delete` permanently denied (`if false`).
+5. `authorUid` on creation MUST equal `request.auth.uid`, and `authorUid` + `createdAt` MUST remain immutable on update. Server timestamps (`createdAt == request.time` on create, `updatedAt == request.time` on create/update) and bounded field sizes (`hasOnly` + string/numeric bounds) MUST be enforced on every write.
+6. Only `plants` (`resource.data.isPublic == true`) and `/test/connection` are readable without sign-in so QR plant passport scanning works; PII (`email`) is isolated inside `/roleInvites/{emailKey}` where `list` is Admin-only and `get` is restricted to Admin or the matching verified email owner.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **Unauthenticated Write**: Create journal entry with `request.auth == null`.
 2. **Unverified Email Write**: Create journal entry with `email_verified: false`.
-3. **Identity Spoofing**: Create harvest with `authorUid: "other-uid"` != `request.auth.uid`.
-4. **Shadow Field Injection**: Create journal with extra ghost key `isVerifiedAdmin: true` (blocked by `hasOnly`).
-5. **Path ID Poisoning**: Write `/journals/bad..id$123` (blocked by `isValidId`).
-6. **Client Timestamp Forgery**: Create journal with `createdAt: "2020-01-01T00:00:00Z"` instead of `request.time`.
-7. **Oversized Image/String Injection**: Create photo with `imageUrl` > 200,000 bytes or `caption` > 500 chars.
-8. **Invalid Enum Injection**: Create harvest with `quality: "Super"` outside `['Baik', 'Sedang', 'Kurang']`.
-9. **Immutable Owner Mutation**: Update another user's journal attempting to overwrite `authorUid` or `createdAt`.
-10. **Unauthorized Delete**: Non-owner, non-admin member attempting to delete another member's financial record.
-11. **Non-Verified Bulk List**: Unauthenticated client attempting `list` on `/finances` or `/journals`.
-12. **Type Confusion**: Update `weightGrams` with a string `"1000"` instead of `int`.
+3. **Self-Privilege Escalation**: Siswa creating or updating `/userRoles/{uid}` with `role: "admin"` or `role: "pembina"`.
+4. **Admin Operational Routine Interference**: `admin` attempting to create/paraf/delete a `/journals`, `/plants`, `/harvests`, `/finances`, or `/photos` operational document (or `/api/sync` mutation).
+5. **Pembina Technical/RBAC Tampering**: `pembina` attempting to write `/userRoles`, `/roleInvites`, `/api/accounts`, or `/api/admin/restore`.
+6. **Supervisor Operational CRUD / Cross-Note Spoofing**: `wakasek` or `kepsek` attempting operational CRUD, or `wakasek` attempting to submit `noteType: "evaluasi"` (or `kepsek` submitting `noteType: "monitoring"`).
+7. **Student Cross-Group Access or Post-Paraf Edit**: `siswa` attempting to read/update another group's journal (`groupId` mismatch) or update a journal after `supervisorInitials != ''`.
+8. **Student Forging Pembina Paraf / Photo Verify**: `siswa` creating/updating a journal with `supervisorInitials: "DS"` or photo with `verifiedByAdvisor: true`.
+9. **Audit Log / Supervisor Note Tampering**: Any user attempting to `update` or `delete` `/auditLogs/{logId}` or `/supervisorNotes/{noteId}`.
+10. **Shadow Field Injection & Path Poisoning**: Create document with ghost key `isSuperUser: true` (`hasOnly`) or bad path ID `bad..id$123` (`isValidId`).
+11. **Client Timestamp Forgery**: Create journal or audit log with stale `createdAt` instead of `request.time`.
+12. **Unauthorized Backup/Restore**: Non-admin attempting `/api/admin/backup` or `/api/admin/restore`, or Admin attempting `/api/admin/restore` without an emergency justification (`reason` < 10 chars).

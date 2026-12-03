@@ -9,16 +9,19 @@ import {
   saveQrBaseUrl,
   VERCEL_PUBLIC_URL,
 } from '../lib/qrUrl';
+import type {RolePermissions} from '../lib/rbac';
 import type {GardenState, PlantProfile} from '../types/garden';
 
 interface VegetableEncyclopediaProps {
   state: GardenState;
+  permissions: RolePermissions;
   onOpenPassport: (plant: PlantProfile) => void;
   onAddPlant: (plant: PlantProfile) => Promise<void>;
 }
 
 export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
   state,
+  permissions,
   onOpenPassport,
   onAddPlant,
 }) => {
@@ -141,17 +144,19 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
             Data lengkap asal-usul, proses budidaya, pemanfaatan, siklus panen, kebutuhan nutrisi khusus, dan kode QR papan nama tanaman
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAddPlant(!showAddPlant)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap self-start sm:self-auto min-h-[40px]"
-        >
-          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          Tambah Data Tanaman
-        </button>
+        {permissions.canManagePlants && (
+          <button
+            type="button"
+            onClick={() => setShowAddPlant(!showAddPlant)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap self-start sm:self-auto min-h-[40px]"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            Tambah Data Tanaman
+          </button>
+        )}
       </div>
 
-      {showAddPlant && (
+      {permissions.canManagePlants && showAddPlant && (
         <form
           onSubmit={handleAddPlantSubmit}
           className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3"
@@ -392,16 +397,18 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
                   <Globe className="w-3 h-3 text-emerald-700" aria-hidden="true" />
                   Alamat Tujuan QR
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDomainDraft(qrBaseUrl);
-                    setShowDomainEditor(!showDomainEditor);
-                  }}
-                  className="text-emerald-800 font-medium hover:underline"
-                >
-                  {showDomainEditor ? 'Tutup' : 'Ubah Domain'}
-                </button>
+                {permissions.canEditQrDomain && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDomainDraft(qrBaseUrl);
+                      setShowDomainEditor(!showDomainEditor);
+                    }}
+                    className="text-emerald-800 font-medium hover:underline"
+                  >
+                    {showDomainEditor ? 'Tutup' : 'Ubah Domain'}
+                  </button>
+                )}
               </div>
               <div
                 className="mt-1 font-mono text-[11px] text-slate-700 truncate"
@@ -415,7 +422,7 @@ export const VegetableEncyclopedia: React.FC<VegetableEncyclopediaProps> = ({
                 </div>
               )}
 
-              {showDomainEditor && (
+              {permissions.canEditQrDomain && showDomainEditor && (
                 <div className="mt-2.5 pt-2.5 border-t border-slate-100 space-y-2">
                   <div className="flex flex-wrap gap-1.5">
                     <button

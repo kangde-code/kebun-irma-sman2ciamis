@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {
+  Camera,
   Check,
   Copy,
   FileDown,
@@ -9,13 +10,16 @@ import {
   Send,
   Share2,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
-  exportFinancesCsv,
-  exportHarvestsCsv,
-  exportJournalsCsv,
+  collectJournalPhotoAttachments,
+  exportFinancesExcel,
+  exportHarvestsExcel,
+  exportJournalsExcel,
   exportMonthlyProgressPdf,
   exportOfficialJournalPdf,
+  type JournalPhotoAttachment,
 } from '../lib/exports';
 import {
   buildDynamicReflectionFromState,
@@ -23,10 +27,28 @@ import {
   REFLECTION_PACKETS,
 } from '../lib/reflectionPresets';
 import {getIrmaRosterGroups} from '../lib/roster';
-import type {CycleReflection, GardenState, WeeklyReportLog} from '../types/garden';
+import type {RolePermissions} from '../lib/rbac';
+import type {
+  CycleReflection,
+  GardenState,
+  SupervisorNote,
+  SupervisorNoteType,
+  UserRole,
+  WeeklyReportLog,
+} from '../types/garden';
+import {SupervisorNotesPanel} from './SupervisorNotesPanel';
+import {StyledSelect} from './ui/StyledSelect';
 
 interface ReportSectionProps {
   state: GardenState;
+  permissions: RolePermissions;
+  userRole: UserRole | null;
+  supervisorNotes: SupervisorNote[];
+  onAddSupervisorNote: (input: {
+    targetArea: string;
+    content: string;
+    noteType?: SupervisorNoteType;
+  }) => Promise<void>;
   onLogWeeklyReport: (report: WeeklyReportLog) => Promise<void>;
   onDeleteWeeklyReport: (id: string) => Promise<void>;
   onUpdateReflection: (reflection: CycleReflection) => Promise<void>;
@@ -34,6 +56,10 @@ interface ReportSectionProps {
 
 export const ReportSection: React.FC<ReportSectionProps> = ({
   state,
+  permissions,
+  userRole,
+  supervisorNotes,
+  onAddSupervisorNote,
   onLogWeeklyReport,
   onDeleteWeeklyReport,
   onUpdateReflection,
@@ -42,8 +68,10 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
   const defaultRecorder =
     rosterGroups[1]?.options[0] ?? rosterGroups[0]?.options[0] ?? 'Rifqii Nadhir F. N. (XII F6)';
 
-  const [rWeek, setRWeek] = useState(5);
-  const [rDateRange, setRDateRange] = useState('30 Nov – 6 Des 2026');
+  const [rWeek, setRWeek] = useState(() =>
+    Math.max(1, ...state.journals.map((j) => j.weekNumber)),
+  );
+  const [rDateRange, setRDateRange] = useState(() => new Date().toISOString().slice(0, 10));
   const [rRecorder, setRRecorder] = useState<string>(defaultRecorder);
   const [customRecorder, setCustomRecorder] = useState<string>('');
   const [rReflection, setRReflection] = useState(
@@ -52,16 +80,54 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
   const [rIgLink, setRIgLink] = useState('https://instagram.com/irma.sman2ciamis');
   const [copiedReport, setCopiedReport] = useState(false);
   const [savedLogFeedback, setSavedLogFeedback] = useState(false);
-  const [selectedPdfMonth, setSelectedPdfMonth] = useState('2026-11');
+  const [selectedPdfMonth, setSelectedPdfMonth] = useState('ALL');
+  const pdfMonthOptions = useMemo(() => {
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const set = new Set<string>([
+      currentMonth,
+      ...state.harvests.map((h) => h.monthKey).filter(Boolean),
+      ...state.journals.map((j) => j.date.slice(0, 7)).filter(Boolean),
+    ]);
+    return Array.from(set).sort().reverse();
+  }, [state.harvests, state.journals]);
 
   const [cycleForm, setCycleForm] = useState<CycleReflection>(state.cycleReflection);
   const [savedReflection, setSavedReflection] = useState(false);
   const [confirmDeleteReportId, setConfirmDeleteReportId] = useState<string | null>(null);
   const [deletingReportId, setDeletingReportId] = useState<string | null>(null);
+  const [exportingPdf, setExportingPdf] = useState<'official' | 'monthly' | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<JournalPhotoAttachment | null>(null);
+
+  const allJournalPhotos = useMemo(() => collectJournalPhotoAttachments(state), [state]);
+  const filteredJournalPhotos = useMemo(() => {
+    const items = collectJournalPhotoAttachments(
+      state,
+      selectedPdfMonth === 'ALL' ? undefined : selectedPdfMonth,
+    );
+    return [...items].reverse();
+  }, [state, selectedPdfMonth]);
 
   useEffect(() => {
     setCycleForm(state.cycleReflection);
   }, [state.cycleReflection]);
+
+  const handleExportOfficialPdf = async () => {
+    setExportingPdf('official');
+    try {
+      await exportOfficialJournalPdf(state);
+    } finally {
+      setExportingPdf(null);
+    }
+  };
+
+  const handleExportMonthlyPdf = async () => {
+    setExportingPdf('monthly');
+    try {
+      await exportMonthlyProgressPdf(state, selectedPdfMonth);
+    } finally {
+      setExportingPdf(null);
+    }
+  };
 
   const handleConfirmDeleteReport = async (id: string) => {
     setDeletingReportId(id);
@@ -181,76 +247,158 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* Output PDF Jurnal Resmi Format Upload + Laporan Bulanan + CSV */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-              <FileText className="w-5 h-5 text-emerald-700" aria-hidden="true" />
-              Unduh Output Jurnal Resmi IRMA (PDF) & Ekspor Data
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Menghasilkan buku PDF lengkap sesuai format Jurnal Harian Kebun Ekskul IRMA (Halaman Identitas, Jadwal Piket, Jurnal Mingguan, Rekap Pertumbuhan, Panen, Penjualan, Log Instagram, dan Refleksi Akhir Siklus) langsung dari input laporan aplikasi ini
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => exportOfficialJournalPdf(state)}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-900 whitespace-nowrap"
-            >
-              <FileDown className="w-4 h-4" aria-hidden="true" />
-              Unduh PDF Jurnal Resmi IRMA
-            </button>
-
-            <div className="flex items-center gap-1.5">
-              <select
-                value={selectedPdfMonth}
-                onChange={(e) => setSelectedPdfMonth(e.target.value)}
-                aria-label="Pilih bulan laporan progres"
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono text-slate-700"
-              >
-                <option value="2026-09">2026-09</option>
-                <option value="2026-10">2026-10</option>
-                <option value="2026-11">2026-11</option>
-                <option value="ALL">Semua</option>
-              </select>
+      {/* Output PDF Jurnal Resmi Format Upload + Laporan Bulanan + Excel (.xlsx) */}
+      {permissions.canExportReports && (
+        <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                <FileText className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+                Unduh Output Jurnal Resmi IRMA (PDF) &amp; Ekspor Excel (.xlsx)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Menghasilkan buku PDF lengkap beserta lampiran foto hasil input jurnal ({allJournalPhotos.length} foto tersedia) atau ekspor Excel (.xlsx)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => exportMonthlyProgressPdf(state, selectedPdfMonth)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 hover:bg-emerald-100 whitespace-nowrap"
+                disabled={exportingPdf !== null}
+                onClick={() => void handleExportOfficialPdf()}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
-                <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
-                PDF Bulanan
+                <FileDown className="w-4 h-4" aria-hidden="true" />
+                {exportingPdf === 'official'
+                  ? 'Menyiapkan PDF & Foto...'
+                  : 'Unduh PDF Jurnal Resmi IRMA'}
+              </button>
+
+              <div className="flex items-center gap-1.5">
+                <StyledSelect
+                  compact
+                  value={selectedPdfMonth}
+                  onChange={(e) => setSelectedPdfMonth(e.target.value)}
+                  aria-label="Pilih bulan laporan progres"
+                  className="font-mono"
+                >
+                  <option value="ALL">Semua Periode</option>
+                  {pdfMonthOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </StyledSelect>
+                <button
+                  type="button"
+                  disabled={exportingPdf !== null}
+                  onClick={() => void handleExportMonthlyPdf()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  {exportingPdf === 'monthly' ? 'Menyiapkan...' : 'PDF Bulanan'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => exportJournalsExcel(state)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                Excel Jurnal
+              </button>
+              <button
+                type="button"
+                onClick={() => exportHarvestsExcel(state)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                Excel Panen
+              </button>
+              <button
+                type="button"
+                onClick={() => exportFinancesExcel(state)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                Excel Kas
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => exportJournalsCsv(state)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-              CSV Jurnal
-            </button>
-            <button
-              type="button"
-              onClick={() => exportHarvestsCsv(state)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-              CSV Panen
-            </button>
-            <button
-              type="button"
-              onClick={() => exportFinancesCsv(state)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-              CSV Kas
-            </button>
           </div>
+        </section>
+      )}
+
+      {/* Lampiran Foto Dokumentasi Hasil Input Jurnal */}
+      <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+              <Camera className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+              Lampiran Foto Dokumentasi Hasil Input Jurnal
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Seluruh foto yang diunggah saat pencatatan jurnal otomatis terlampir pada output PDF Jurnal Resmi dan PDF Progres Bulanan
+            </p>
+          </div>
+          <span className="text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 self-start sm:self-auto shrink-0 font-mono tabular-nums">
+            {filteredJournalPhotos.length} foto{selectedPdfMonth !== 'ALL' ? ` (${selectedPdfMonth})` : ''}
+          </span>
         </div>
+
+        {filteredJournalPhotos.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center text-xs text-slate-500">
+            Belum ada foto dokumentasi dari input jurnal{selectedPdfMonth !== 'ALL' ? ` untuk periode ${selectedPdfMonth}` : ''}. Foto yang diunggah melalui menu Catat Jurnal akan otomatis tampil di sini dan ikut tercetak dalam file PDF laporan.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredJournalPhotos.map((att) => (
+              <article
+                key={att.id}
+                className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col justify-between"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPreviewAttachment(att)}
+                  className="block w-full bg-slate-100 aspect-[4/3] overflow-hidden cursor-pointer group"
+                >
+                  <img
+                    src={att.imageUrl}
+                    alt={att.caption}
+                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                    loading="lazy"
+                  />
+                </button>
+                <div className="p-3.5 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-500">
+                    <span>
+                      {att.date} · M-{att.weekNumber}
+                    </span>
+                    <span
+                      className={`font-sans font-semibold rounded px-1.5 py-0.5 text-[10px] ${
+                        att.supervisorInitials || att.verifiedByAdvisor
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {att.supervisorInitials
+                        ? `Paraf (${att.supervisorInitials})`
+                        : att.verifiedByAdvisor
+                          ? 'Terverifikasi'
+                          : 'Menunggu Paraf'}
+                    </span>
+                  </div>
+                  <div className="font-semibold text-slate-900">
+                    {att.plantName} · {att.stage}
+                  </div>
+                  <p className="text-slate-600 line-clamp-2 leading-relaxed">{att.caption}</p>
+                  <div className="pt-1 text-[11px] text-slate-500">
+                    Pencatat: <span className="font-medium text-slate-700">{att.recorderName}</span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Weekly Report Form with Nama Pencatat Dropdown (Members & Pembina) */}
@@ -273,13 +421,14 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
         </div>
 
         <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 space-y-3">
+          {permissions.canLogWeeklyReport && (
+            <div className="lg:col-span-5 space-y-3">
             <label className="block text-xs font-medium text-slate-700">
               Nama Pencatat Laporan (Anggota IRMA / Pembina)
-              <select
+              <StyledSelect
+                wrapperClassName="mt-1"
                 value={rRecorder}
                 onChange={(e) => setRRecorder(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-emerald-700 focus:outline-none"
               >
                 {rosterGroups.map((group) => (
                   <optgroup key={group.groupLabel} label={group.groupLabel}>
@@ -291,7 +440,7 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
                   </optgroup>
                 ))}
                 <option value="__OTHER__">Lainnya (Ketik nama manual)</option>
-              </select>
+              </StyledSelect>
             </label>
 
             {rRecorder === '__OTHER__' && (
@@ -389,16 +538,19 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
               </button>
             </div>
           </div>
+          )}
 
-          <div className="lg:col-span-7 space-y-4">
-            <div>
-              <div className="text-xs font-medium text-slate-600 mb-1.5">
-                Pratinjau Pesan Grup Koordinasi
+          <div className={`${permissions.canLogWeeklyReport ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4`}>
+            {permissions.canLogWeeklyReport && (
+              <div>
+                <div className="text-xs font-medium text-slate-600 mb-1.5">
+                  Pratinjau Pesan Grup Koordinasi
+                </div>
+                <pre className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-800 font-sans leading-relaxed">
+                  {generatedReportText}
+                </pre>
               </div>
-              <pre className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-800 font-sans leading-relaxed">
-                {generatedReportText}
-              </pre>
-            </div>
+            )}
 
             <div>
               <div className="text-xs font-semibold text-slate-800 mb-2">
@@ -429,35 +581,36 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
                         <span className="font-mono text-slate-500 whitespace-nowrap tabular-nums">
                           {rep.sentAt.slice(0, 10)}
                         </span>
-                        {confirmDeleteReportId === rep.id ? (
-                          <div className="inline-flex items-center gap-1.5">
+                        {permissions.canDeleteWeeklyReport &&
+                          (confirmDeleteReportId === rep.id ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={deletingReportId === rep.id}
+                                onClick={() => void handleConfirmDeleteReport(rep.id)}
+                                className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                              >
+                                {deletingReportId === rep.id ? '...' : 'Yakin Hapus'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteReportId(null)}
+                                className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              disabled={deletingReportId === rep.id}
-                              onClick={() => void handleConfirmDeleteReport(rep.id)}
-                              className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                              onClick={() => setConfirmDeleteReportId(rep.id)}
+                              aria-label={`Hapus laporan minggu ke-${rep.weekNumber}`}
+                              className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50/70 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 transition-colors whitespace-nowrap"
                             >
-                              {deletingReportId === rep.id ? '...' : 'Yakin Hapus'}
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              Hapus
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteReportId(null)}
-                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteReportId(rep.id)}
-                            aria-label={`Hapus laporan minggu ke-${rep.weekNumber}`}
-                            className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50/70 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 transition-colors whitespace-nowrap"
-                          >
-                            <Trash2 className="w-3 h-3" aria-hidden="true" />
-                            Hapus
-                          </button>
-                        )}
+                          ))}
                       </div>
                     </div>
                   ))}
@@ -467,6 +620,14 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Catatan Monitoring Wakasek & Arahan Evaluasi Kepala Sekolah */}
+      <SupervisorNotesPanel
+        notes={supervisorNotes}
+        permissions={permissions}
+        userRole={userRole}
+        onAddNote={onAddSupervisorNote}
+      />
 
       {/* Refleksi Akhir Siklus */}
       <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6">
@@ -487,99 +648,163 @@ export const ReportSection: React.FC<ReportSectionProps> = ({
           )}
         </div>
 
-        {/* 1-Click Automatic Reflection Presets */}
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-            <ListChecks className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-            Isian Otomatis Cepat (1 Klik Langsung Terisi & Tersimpan)
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void applyReflectionPreset(buildDynamicReflectionFromState(state))}
-              className="rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 transition-colors min-h-[40px]"
-            >
-              Isi Otomatis dari Data Kebun Saat Ini
-            </button>
-            {REFLECTION_PACKETS.map((packet) => (
+        {/* 1-Click Automatic Reflection Presets (Admin & Pembina only) */}
+        {permissions.canEditReflection && (
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+              <ListChecks className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+              Isian Otomatis Cepat (1 Klik Langsung Terisi & Tersimpan)
+            </div>
+            <div className="flex flex-wrap gap-2">
               <button
-                key={packet.id}
                 type="button"
-                title={packet.description}
-                onClick={() => void applyReflectionPreset(packet.values)}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-emerald-700 hover:text-emerald-900 transition-colors min-h-[40px] text-left"
+                onClick={() => void applyReflectionPreset(buildDynamicReflectionFromState(state))}
+                className="rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 transition-colors min-h-[40px]"
               >
-                {packet.label}
+                Isi Otomatis dari Data Kebun Saat Ini
               </button>
-            ))}
+              {REFLECTION_PACKETS.map((packet) => (
+                <button
+                  key={packet.id}
+                  type="button"
+                  title={packet.description}
+                  onClick={() => void applyReflectionPreset(packet.values)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-emerald-700 hover:text-emerald-900 transition-colors min-h-[40px] text-left"
+                >
+                  {packet.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {permissions.canEditReflection ? (
+          <form onSubmit={handleSaveReflection} className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+            {REFLECTION_FIELD_OPTIONS.map((item) => {
+              const currentValue = cycleForm[item.key];
+              const matchedPreset = item.options.find((opt) => opt.value === currentValue);
+              const isFullWidth = item.key === 'perbaikanBerikutnya';
+
+              return (
+                <div
+                  key={item.key}
+                  className={isFullWidth ? 'md:col-span-2 space-y-1.5' : 'space-y-1.5'}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                    <label
+                      htmlFor={`refl-${item.key}`}
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      {item.label}
+                    </label>
+                  </div>
+
+                  <StyledSelect
+                    compact
+                    tone="emerald"
+                    aria-label={`Pilihan otomatis ${item.label}`}
+                    value={matchedPreset ? matchedPreset.value : '__CUSTOM__'}
+                    onChange={(e) => {
+                      if (e.target.value !== '__CUSTOM__') {
+                        void handleFieldPresetSelect(item.key, e.target.value);
+                      }
+                    }}
+                  >
+                    <option value="__CUSTOM__">
+                      Pilih isian otomatis (atau ubah teks manual di bawah)...
+                    </option>
+                    {item.options.map((opt) => (
+                      <option key={opt.label} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </StyledSelect>
+
+                  <textarea
+                    id={`refl-${item.key}`}
+                    rows={2}
+                    value={currentValue}
+                    onChange={(e) =>
+                      setCycleForm({...cycleForm, [item.key]: e.target.value})
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-800"
+                  />
+                </div>
+              );
+            })}
+            <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <span className="text-xs text-slate-500">
+                Jika mengedit teks secara manual, tekan tombol simpan agar perubahan ikut tercetak di PDF.
+              </span>
+              <button
+                type="submit"
+                className="rounded-lg bg-slate-900 px-5 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+              >
+                Simpan Refleksi Siklus
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+            {REFLECTION_FIELD_OPTIONS.map((item) => {
+              const isFullWidth = item.key === 'perbaikanBerikutnya';
+              return (
+                <div
+                  key={item.key}
+                  className={`${
+                    isFullWidth ? 'md:col-span-2 ' : ''
+                  }rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-1`}
+                >
+                  <div className="text-xs font-semibold text-slate-800">{item.label}</div>
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    {cycleForm[item.key] || '-'}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {previewAttachment && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setPreviewAttachment(null)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-2xl bg-white overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <div className="text-xs font-semibold text-slate-900">
+                {previewAttachment.plantName} · {previewAttachment.date} (Minggu ke-
+                {previewAttachment.weekNumber})
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewAttachment(null)}
+                aria-label="Tutup pratinjau foto"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="bg-slate-900 flex items-center justify-center max-h-[70vh]">
+              <img
+                src={previewAttachment.imageUrl}
+                alt={previewAttachment.caption}
+                className="max-h-[70vh] w-auto object-contain"
+              />
+            </div>
+            <div className="p-4 text-xs space-y-1">
+              <p className="text-slate-800 font-medium">{previewAttachment.caption}</p>
+              <p className="text-slate-500">
+                Tahap: {previewAttachment.stage} · Pencatat: {previewAttachment.recorderName}
+              </p>
+            </div>
           </div>
         </div>
-
-        <form onSubmit={handleSaveReflection} className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-          {REFLECTION_FIELD_OPTIONS.map((item) => {
-            const currentValue = cycleForm[item.key];
-            const matchedPreset = item.options.find((opt) => opt.value === currentValue);
-            const isFullWidth = item.key === 'perbaikanBerikutnya';
-
-            return (
-              <div
-                key={item.key}
-                className={isFullWidth ? 'md:col-span-2 space-y-1.5' : 'space-y-1.5'}
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-                  <label
-                    htmlFor={`refl-${item.key}`}
-                    className="text-xs font-medium text-slate-700"
-                  >
-                    {item.label}
-                  </label>
-                </div>
-
-                <select
-                  aria-label={`Pilihan otomatis ${item.label}`}
-                  value={matchedPreset ? matchedPreset.value : '__CUSTOM__'}
-                  onChange={(e) => {
-                    if (e.target.value !== '__CUSTOM__') {
-                      void handleFieldPresetSelect(item.key, e.target.value);
-                    }
-                  }}
-                  className="w-full rounded-lg border border-emerald-200 bg-emerald-50/40 px-3 py-2 text-xs font-medium text-emerald-950 focus:border-emerald-700 focus:outline-none"
-                >
-                  <option value="__CUSTOM__">
-                    Pilih isian otomatis (atau ubah teks manual di bawah)...
-                  </option>
-                  {item.options.map((opt) => (
-                    <option key={opt.label} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-
-                <textarea
-                  id={`refl-${item.key}`}
-                  rows={2}
-                  value={currentValue}
-                  onChange={(e) =>
-                    setCycleForm({...cycleForm, [item.key]: e.target.value})
-                  }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-800"
-                />
-              </div>
-            );
-          })}
-          <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-            <span className="text-xs text-slate-500">
-              Jika mengedit teks secara manual, tekan tombol simpan agar perubahan ikut tercetak di PDF.
-            </span>
-            <button
-              type="submit"
-              className="rounded-lg bg-slate-900 px-5 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
-            >
-              Simpan Refleksi Siklus
-            </button>
-          </div>
-        </form>
-      </section>
+      )}
     </div>
   );
 };

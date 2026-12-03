@@ -1,4 +1,11 @@
 import type {GardenState, SyncMutation} from '../types/garden';
+import {
+  EMPTY_DELETED_MAP,
+  mergeGardenStates,
+  stripDummyRecords,
+  type DeletedCollectionKey,
+  type DeletedRecordMap,
+} from './stateMerge';
 
 const DB_NAME = 'irma_kebun_offline_v1';
 const DB_VERSION = 1;
@@ -7,6 +14,7 @@ const QUEUE_STORE = 'sync_queue';
 const STATE_KEY = 'current';
 const LS_STATE_KEY = 'irma_kebun_state_fallback';
 const LS_QUEUE_KEY = 'irma_kebun_queue_fallback';
+const LS_DELETED_KEY = 'irma_kebun_deleted_ids_v1';
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -29,10 +37,86 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
+export function readDeletedIds(): DeletedRecordMap {
+  try {
+    if (typeof localStorage === 'undefined') return {...EMPTY_DELETED_MAP};
+    const raw = localStorage.getItem(LS_DELETED_KEY);
+    if (!raw) return {...EMPTY_DELETED_MAP};
+    const parsed = JSON.parse(raw) as Partial<DeletedRecordMap>;
+    return {
+      journals: Array.isArray(parsed.journals) ? parsed.journals : [],
+      harvests: Array.isArray(parsed.harvests) ? parsed.harvests : [],
+      finances: Array.isArray(parsed.finances) ? parsed.finances : [],
+      photos: Array.isArray(parsed.photos) ? parsed.photos : [],
+      weeklyReports: Array.isArray(parsed.weeklyReports) ? parsed.weeklyReports : [],
+    };
+  } catch {
+    return {...EMPTY_DELETED_MAP};
+  }
+}
+
+export function markIdDeleted(collection: DeletedCollectionKey, id: string): DeletedRecordMap {
+  const current = readDeletedIds();
+  if (!id) return current;
+  if (!current[collection].includes(id)) {
+    // Keep up to 500 recent tombstones per collection to stay compact
+    current[collection] = [...current[collection], id].slice(-500);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(LS_DELETED_KEY, JSON.stringify(current));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return current;
+}
+
+function readLocalStorageStateBackup(): GardenState | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(LS_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GardenState;
+    return parsed && Array.isArray(parsed.plants) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalStorageStateBackup(state: GardenState): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(LS_STATE_KEY, JSON.stringify(state));
+  } catch {
+    // If large base64 photos exceed 5MB localStorage quota, store compact backup
+    // keeping all journals, harvests, finances, reports, plants, and photo metadata intact.
+    try {
+      const compact: GardenState = {
+        ...state,
+        photos: state.photos.map((p) => ({
+          ...p,
+          imageUrl:
+            p.imageUrl.startsWith('data:') && p.imageUrl.length > 40_000
+              ? '/src/assets/images/hero_garden_irma_1796099022338.jpg'
+              : p.imageUrl,
+        })),
+      };
+      localStorage.setItem(LS_STATE_KEY, JSON.stringify(compact));
+    } catch {
+      // ignore if storage is completely full
+    }
+  }
+}
+
 export async function readOfflineState(): Promise<GardenState | null> {
+  const deleted = readDeletedIds();
+  const lsBackup = readLocalStorageStateBackup();
+
+  let idbState: GardenState | null = null;
   try {
     const db = await openDatabase();
-    return await new Promise((resolve, reject) => {
+    idbState = await new Promise((resolve, reject) => {
       const tx = db.transaction(STATE_STORE, 'readonly');
       const store = tx.objectStore(STATE_STORE);
       const req = store.get(STATE_KEY);
@@ -40,37 +124,41 @@ export async function readOfflineState(): Promise<GardenState | null> {
       req.onerror = () => reject(req.error);
     });
   } catch {
-    try {
-      const raw = localStorage.getItem(LS_STATE_KEY);
-      return raw ? (JSON.parse(raw) as GardenState) : null;
-    } catch {
-      return null;
-    }
+    idbState = null;
   }
+
+  if (idbState && lsBackup) {
+    return mergeGardenStates(idbState, lsBackup, deleted);
+  }
+  if (idbState) {
+    return stripDummyRecords(idbState, deleted);
+  }
+  if (lsBackup) {
+    return stripDummyRecords(lsBackup, deleted);
+  }
+  return null;
 }
 
 export async function writeOfflineState(state: GardenState): Promise<void> {
+  const cleaned = stripDummyRecords(state, readDeletedIds());
+  writeLocalStorageStateBackup(cleaned);
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STATE_STORE, 'readwrite');
-      tx.objectStore(STATE_STORE).put(state, STATE_KEY);
+      tx.objectStore(STATE_STORE).put(cleaned, STATE_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    try {
-      localStorage.setItem(LS_STATE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore quota error
-    }
+    // localStorage backup already saved above
   }
 }
 
 export async function readSyncQueue(): Promise<SyncMutation[]> {
   try {
     const db = await openDatabase();
-    return await new Promise((resolve, reject) => {
+    const idbItems = await new Promise<SyncMutation[]>((resolve, reject) => {
       const tx = db.transaction(QUEUE_STORE, 'readonly');
       const req = tx.objectStore(QUEUE_STORE).getAll();
       req.onsuccess = () => {
@@ -80,13 +168,17 @@ export async function readSyncQueue(): Promise<SyncMutation[]> {
       };
       req.onerror = () => reject(req.error);
     });
+    if (idbItems.length > 0) return idbItems;
   } catch {
-    try {
-      const raw = localStorage.getItem(LS_QUEUE_KEY);
-      return raw ? (JSON.parse(raw) as SyncMutation[]) : [];
-    } catch {
-      return [];
-    }
+    // fallback to localStorage
+  }
+
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(LS_QUEUE_KEY);
+    return raw ? (JSON.parse(raw) as SyncMutation[]) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -100,17 +192,32 @@ export async function enqueueSyncMutation(mutation: SyncMutation): Promise<void>
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    const existing = await readSyncQueue();
-    existing.push(mutation);
-    try {
+    // ignore and mirror to localStorage
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(LS_QUEUE_KEY);
+      const existing = raw ? (JSON.parse(raw) as SyncMutation[]) : [];
+      if (!existing.some((m) => m.id === mutation.id)) {
+        existing.push(mutation);
+      }
       localStorage.setItem(LS_QUEUE_KEY, JSON.stringify(existing));
-    } catch {
-      // ignore
     }
+  } catch {
+    // ignore
   }
 }
 
 export async function clearSyncQueue(): Promise<void> {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LS_QUEUE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
@@ -120,7 +227,7 @@ export async function clearSyncQueue(): Promise<void> {
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    localStorage.removeItem(LS_QUEUE_KEY);
+    // already cleared from localStorage
   }
 }
 

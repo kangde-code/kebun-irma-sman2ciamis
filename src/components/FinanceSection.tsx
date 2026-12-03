@@ -1,16 +1,20 @@
 import React, {useMemo, useState} from 'react';
 import {FileDown, FileSpreadsheet, Trash2, Wallet} from 'lucide-react';
-import {exportFinancesCsv, exportMonthlyProgressPdf} from '../lib/exports';
+import {exportFinancesExcel, exportMonthlyProgressPdf} from '../lib/exports';
+import type {RolePermissions} from '../lib/rbac';
 import type {FinanceRecord, GardenState} from '../types/garden';
+import {StyledSelect} from './ui/StyledSelect';
 
 interface FinanceSectionProps {
   state: GardenState;
+  permissions: RolePermissions;
   onAddFinance: (fin: FinanceRecord) => Promise<void>;
   onDeleteFinance: (id: string) => Promise<void>;
 }
 
 export const FinanceSection: React.FC<FinanceSectionProps> = ({
   state,
+  permissions,
   onAddFinance,
   onDeleteFinance,
 }) => {
@@ -75,24 +79,26 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
             Pemasukan hasil penjualan panen, pengeluaran pembelian benih/pupuk, serta saldo kas aktif
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => exportFinancesCsv(state)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-            Unduh CSV Kas
-          </button>
-          <button
-            type="button"
-            onClick={() => exportMonthlyProgressPdf(state, 'ALL')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap min-h-[40px]"
-          >
-            <FileDown className="w-4 h-4" aria-hidden="true" />
-            Unduh PDF Rekap
-          </button>
-        </div>
+        {permissions.canExportReports && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => exportFinancesExcel(state)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap min-h-[40px]"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+              Unduh Excel Kas
+            </button>
+            <button
+              type="button"
+              onClick={() => exportMonthlyProgressPdf(state, 'ALL')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-900 whitespace-nowrap min-h-[40px]"
+            >
+              <FileDown className="w-4 h-4" aria-hidden="true" />
+              Unduh PDF Rekap
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 3-Card Summary Strip */}
@@ -140,78 +146,81 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
           </p>
         </div>
 
-        <form onSubmit={handleFinanceSubmit} className="mt-4 grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
-          <label className="col-span-2 sm:col-span-2 text-xs text-slate-600">
-            Tanggal
-            <input
-              type="date"
-              required
-              value={fDate}
-              onChange={(e) => setFDate(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[38px]"
-            />
-          </label>
-          <label className="col-span-2 sm:col-span-3 text-xs text-slate-600">
-            Uraian Produk / Pembelian
-            <input
-              type="text"
-              required
-              placeholder="Contoh: Pembelian benih selada"
-              value={fDesc}
-              onChange={(e) => setFDesc(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[38px]"
-            />
-          </label>
-          <label className="col-span-1 sm:col-span-1 text-xs text-slate-600">
-            Jml
-            <input
-              type="number"
-              min={1}
-              required
-              value={fQty}
-              onChange={(e) => setFQty(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-xs font-mono min-h-[38px]"
-            />
-          </label>
-          <label className="col-span-1 sm:col-span-2 text-xs text-slate-600">
-            Harga Satuan (Rp)
-            <input
-              type="number"
-              min={0}
-              required
-              value={fUnitPrice}
-              onChange={(e) => setFUnitPrice(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono min-h-[38px]"
-            />
-          </label>
-          <label className="col-span-1 sm:col-span-2 text-xs text-slate-600">
-            Jenis Kas
-            <select
-              value={fType}
-              onChange={(e) => setFType(e.target.value as 'income' | 'expense')}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white min-h-[38px]"
+        {permissions.canCreateFinance && (
+          <form onSubmit={handleFinanceSubmit} className="mt-4 grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+            <label className="col-span-2 sm:col-span-2 text-xs text-slate-600">
+              Tanggal
+              <input
+                type="date"
+                required
+                value={fDate}
+                onChange={(e) => setFDate(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[38px]"
+              />
+            </label>
+            <label className="col-span-2 sm:col-span-3 text-xs text-slate-600">
+              Uraian Produk / Pembelian
+              <input
+                type="text"
+                required
+                placeholder="Contoh: Pembelian benih selada"
+                value={fDesc}
+                onChange={(e) => setFDesc(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[38px]"
+              />
+            </label>
+            <label className="col-span-1 sm:col-span-1 text-xs text-slate-600">
+              Jml
+              <input
+                type="number"
+                min={1}
+                required
+                value={fQty}
+                onChange={(e) => setFQty(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-xs font-mono min-h-[38px]"
+              />
+            </label>
+            <label className="col-span-1 sm:col-span-2 text-xs text-slate-600">
+              Harga Satuan (Rp)
+              <input
+                type="number"
+                min={0}
+                required
+                value={fUnitPrice}
+                onChange={(e) => setFUnitPrice(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono min-h-[38px]"
+              />
+            </label>
+            <label className="col-span-1 sm:col-span-2 text-xs text-slate-600">
+              Jenis Kas
+              <StyledSelect
+                compact
+                wrapperClassName="mt-1"
+                value={fType}
+                onChange={(e) => setFType(e.target.value as 'income' | 'expense')}
+              >
+                <option value="income">Pemasukan</option>
+                <option value="expense">Pengeluaran</option>
+              </StyledSelect>
+            </label>
+            <label className="col-span-1 sm:col-span-1 text-xs text-slate-600">
+              Paraf
+              <input
+                type="text"
+                maxLength={6}
+                value={fInitials}
+                onChange={(e) => setFInitials(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-xs font-mono min-h-[38px]"
+              />
+            </label>
+            <button
+              type="submit"
+              className="col-span-2 sm:col-span-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 min-h-[38px]"
             >
-              <option value="income">Pemasukan</option>
-              <option value="expense">Pengeluaran</option>
-            </select>
-          </label>
-          <label className="col-span-1 sm:col-span-1 text-xs text-slate-600">
-            Paraf
-            <input
-              type="text"
-              maxLength={6}
-              value={fInitials}
-              onChange={(e) => setFInitials(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-xs font-mono min-h-[38px]"
-            />
-          </label>
-          <button
-            type="submit"
-            className="col-span-2 sm:col-span-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 min-h-[38px]"
-          >
-            Catat
-          </button>
-        </form>
+              Catat
+            </button>
+          </form>
+        )}
 
         {/* Mobile Card View */}
         <div className="mt-5 md:hidden divide-y divide-slate-100">
@@ -229,35 +238,36 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
                       {f.date} · {f.quantity} unit · Paraf {f.treasurerInitials}
                     </div>
                   </div>
-                  {confirmDeleteFinanceId === f.id ? (
-                    <div className="inline-flex items-center gap-1.5 shrink-0">
+                  {permissions.canDeleteHarvestOrFinance &&
+                    (confirmDeleteFinanceId === f.id ? (
+                      <div className="inline-flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={deletingFinanceId === f.id}
+                          onClick={() => void handleConfirmDeleteFinance(f.id)}
+                          className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                        >
+                          {deletingFinanceId === f.id ? '...' : 'Yakin'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteFinanceId(null)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        disabled={deletingFinanceId === f.id}
-                        onClick={() => void handleConfirmDeleteFinance(f.id)}
-                        className="rounded-lg bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                        onClick={() => setConfirmDeleteFinanceId(f.id)}
+                        aria-label={`Hapus transaksi kas ${f.description}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
                       >
-                        {deletingFinanceId === f.id ? '...' : 'Yakin'}
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Hapus
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteFinanceId(null)}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
-                      >
-                        Batal
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteFinanceId(f.id)}
-                      aria-label={`Hapus transaksi kas ${f.description}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 shrink-0 min-h-[36px]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      Hapus
-                    </button>
-                  )}
+                    ))}
                 </div>
                 <div className="flex items-center justify-between text-xs font-mono tabular-nums pt-1">
                   <span>
@@ -292,14 +302,19 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
                 <th className="py-2.5 pr-3 font-semibold text-right">Pengeluaran</th>
                 <th className="py-2.5 pr-3 font-semibold text-right">Saldo (Rp)</th>
                 <th className="py-2.5 pr-3 font-semibold text-right">Paraf</th>
-                <th className="py-2.5 font-semibold text-right">Aksi</th>
+                {permissions.canDeleteHarvestOrFinance && (
+                  <th className="py-2.5 font-semibold text-right">Aksi</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {ledgerWithBalance.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-6 text-center text-xs text-slate-500">
-                    Belum ada transaksi kas tercatat. Gunakan formulir di atas untuk mencatat pemasukan atau pengeluaran kas.
+                  <td
+                    colSpan={permissions.canDeleteHarvestOrFinance ? 8 : 7}
+                    className="py-6 text-center text-xs text-slate-500"
+                  >
+                    Belum ada transaksi kas tercatat.
                   </td>
                 </tr>
               ) : (
@@ -324,37 +339,39 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
                     <td className="py-2.5 pr-3 text-right font-mono text-xs text-slate-500">
                       {f.treasurerInitials}
                     </td>
-                    <td className="py-2.5 text-right">
-                      {confirmDeleteFinanceId === f.id ? (
-                        <div className="inline-flex items-center gap-1.5">
+                    {permissions.canDeleteHarvestOrFinance && (
+                      <td className="py-2.5 text-right">
+                        {confirmDeleteFinanceId === f.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={deletingFinanceId === f.id}
+                              onClick={() => void handleConfirmDeleteFinance(f.id)}
+                              className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {deletingFinanceId === f.id ? '...' : 'Yakin'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteFinanceId(null)}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            disabled={deletingFinanceId === f.id}
-                            onClick={() => void handleConfirmDeleteFinance(f.id)}
-                            className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap"
+                            onClick={() => setConfirmDeleteFinanceId(f.id)}
+                            aria-label={`Hapus transaksi kas ${f.description}`}
+                            className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
                           >
-                            {deletingFinanceId === f.id ? '...' : 'Yakin'}
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            Hapus
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteFinanceId(null)}
-                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteFinanceId(f.id)}
-                          aria-label={`Hapus transaksi kas ${f.description}`}
-                          className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
-                        >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          Hapus
-                        </button>
-                      )}
-                    </td>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

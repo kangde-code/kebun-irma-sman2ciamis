@@ -1,6 +1,9 @@
 import React, {useState} from 'react';
-import {Check, Download, RefreshCw, Wifi, WifiOff} from 'lucide-react';
+import type {User} from 'firebase/auth';
+import {Check, Download, LogIn, RefreshCw, ShieldCheck, Wifi, WifiOff} from 'lucide-react';
 import {usePWAInstall} from '../hooks/usePWAInstall';
+import {ROLE_DEFINITIONS} from '../lib/rbac';
+import type {UserRole} from '../types/garden';
 
 export const PWAInstallButton: React.FC = () => {
   const {isInstallable, isInstalled, isIOS, install} = usePWAInstall();
@@ -68,6 +71,15 @@ interface SyncToolbarProps {
   lastSyncMessage: string | null;
   onSyncNow: () => void;
   isCloudConnected: boolean;
+  isAuthenticated: boolean;
+  activeDisplayName: string;
+  activeUsername: string | null;
+  activeGroupId?: string;
+  userRole: UserRole | null;
+  authLoading: boolean;
+  roleLoading: boolean;
+  onOpenAccessModal: () => void;
+  onSignIn: () => void;
 }
 
 export const SyncStatusBar: React.FC<SyncToolbarProps> = ({
@@ -77,7 +89,18 @@ export const SyncStatusBar: React.FC<SyncToolbarProps> = ({
   lastSyncMessage,
   onSyncNow,
   isCloudConnected,
+  isAuthenticated,
+  activeDisplayName,
+  activeUsername,
+  activeGroupId,
+  userRole,
+  authLoading,
+  roleLoading,
+  onOpenAccessModal,
+  onSignIn,
 }) => {
+  const roleDef = userRole ? ROLE_DEFINITIONS[userRole] : null;
+
   return (
     <div className="border-b border-slate-200/80 bg-white/90 px-4 sm:px-6 lg:px-8 py-2 text-xs">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
@@ -105,7 +128,7 @@ export const SyncStatusBar: React.FC<SyncToolbarProps> = ({
             ) : pendingCount > 0 ? (
               `${pendingCount} perubahan menunggu sinkron`
             ) : isCloudConnected ? (
-              'Cloud & IndexedDB sinkron'
+              'Server & IndexedDB sinkron'
             ) : (
               'Tersimpan otomatis di perangkat'
             )}
@@ -113,6 +136,56 @@ export const SyncStatusBar: React.FC<SyncToolbarProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {!authLoading && !isAuthenticated && (
+            <>
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 transition-colors whitespace-nowrap shrink-0 min-h-[32px]"
+              >
+                <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                Masuk Google
+              </button>
+              <button
+                type="button"
+                onClick={onOpenAccessModal}
+                aria-label="Info Hak Akses RBAC"
+                className="hidden sm:inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 min-h-[32px]"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                Hak Akses
+              </button>
+            </>
+          )}
+
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={onOpenAccessModal}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[32px] ${
+                roleDef
+                  ? roleDef.badgeClass
+                  : 'border-slate-300 bg-slate-50 text-slate-700'
+              }`}
+              title="Kelola akun & lihat hak akses peran"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {roleLoading
+                  ? 'Memuat peran...'
+                  : roleDef
+                    ? roleDef.shortLabel
+                    : 'Akun'}
+              </span>
+              {(activeUsername || activeDisplayName) && (
+                <span className="hidden md:inline font-normal opacity-80 max-w-[200px] truncate">
+                  · {activeUsername ? `@${activeUsername}` : activeDisplayName.split(' ')[0]}
+                  {userRole === 'siswa' && activeGroupId ? ` (${activeGroupId})` : ''}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onSyncNow}
